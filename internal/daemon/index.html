@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Home">
+<meta name="theme-color" content="#0b0d10">
+<title>Home network</title>
+<style>
+  :root { --bg:#0b0d10; --card:#14181d; --text:#e8edf2; --dim:#8b96a3; --on:#2ecc71; --wait:#f5a623; --off:#5a6573; --err:#ff5c5c; --line:#1f252c; --blue:#2b6cff; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; background:var(--bg); color:var(--text);
+         font:16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+         display:flex; flex-direction:column; align-items:center; padding:max(24px, env(safe-area-inset-top)) 20px 32px; }
+  h1 { font-size:15px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:8px 0 28px; }
+  .ring { width:220px; height:220px; border-radius:50%; border:none; cursor:pointer; position:relative;
+          background:radial-gradient(circle at 50% 40%, #1c222a, #101317); color:var(--text);
+          box-shadow:0 0 0 6px var(--card), 0 0 0 8px var(--c, var(--off)), 0 0 60px -10px var(--c, transparent);
+          transition:box-shadow .3s; -webkit-tap-highlight-color:transparent; }
+  .ring:active { transform:scale(.98); }
+  .ring[disabled] { opacity:.6; cursor:wait; }
+  .ring .big { display:block; font-size:44px; font-weight:700; letter-spacing:.04em; }
+  .ring .small { display:block; margin-top:6px; font-size:14px; color:var(--dim); }
+  .state { margin:28px 0 6px; font-size:20px; font-weight:600; text-align:center; }
+  .hint { color:var(--dim); font-size:14px; text-align:center; max-width:320px; }
+  .card { margin-top:28px; width:100%; max-width:360px; background:var(--card); border-radius:16px; padding:6px 16px; }
+  .row { display:flex; justify-content:space-between; gap:12px; padding:11px 0; border-bottom:1px solid var(--line); font-size:15px; }
+  .row:last-child { border-bottom:none; }
+  .row span:first-child { color:var(--dim); }
+  .row span:last-child { text-align:right; word-break:break-word; }
+  .err { margin-top:16px; color:var(--err); font-size:14px; max-width:360px; text-align:center; word-break:break-word; }
+  #login { display:none; width:100%; max-width:360px; margin-top:12px; }
+  #login p { color:var(--dim); font-size:14px; text-align:center; margin:0 0 18px; }
+  input[type=text], input[type=password], textarea { width:100%; padding:14px 16px; border-radius:12px; border:1px solid #232a32;
+                 background:var(--card); color:var(--text); font-size:17px; outline:none; font-family:inherit; }
+  input[type=text]:focus, input[type=password]:focus, textarea:focus { border-color:#3a4654; }
+  #login button, .primary { width:100%; margin-top:12px; padding:14px; border:none; border-radius:12px; background:var(--blue);
+                  color:#fff; font-size:17px; font-weight:600; }
+  #login button[disabled], .primary[disabled], .secondary[disabled] { opacity:.5; }
+  #main { display:none; flex-direction:column; align-items:center; width:100%; }
+  .logout { margin-top:22px; background:none; border:none; color:var(--dim); font-size:14px; text-decoration:underline; }
+  .head { width:100%; max-width:360px; margin-top:28px; display:flex; justify-content:space-between; align-items:baseline; padding:0 4px; }
+  .head span { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
+  .link { background:none; border:none; color:var(--blue); font-size:15px; padding:0; }
+  #plist { margin-top:8px; padding:0 16px; }
+  .prof { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--line);
+          cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .prof:last-child { border-bottom:none; }
+  .prof .txt { flex:1; min-width:0; }
+  .prof .name { font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .prof .sub { font-size:13px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .prof .mark { color:var(--on); font-size:20px; width:22px; text-align:center; }
+  .prof.active .name { font-weight:600; }
+  .prof .act { background:none; border:1px solid #2a323b; color:var(--text); border-radius:10px; padding:6px 10px; font-size:14px; }
+  .prof .act.del { color:var(--err); }
+  .empty { color:var(--dim); font-size:14px; padding:14px 0; text-align:center; }
+  .secondary { width:100%; max-width:360px; margin-top:12px; padding:13px; border-radius:12px; border:1px dashed #2f3842;
+               background:none; color:var(--text); font-size:16px; }
+  #addform { display:none; padding:16px; }
+  #addform label { display:block; font-size:13px; color:var(--dim); margin:0 0 6px 2px; }
+  .seg { display:flex; margin:14px 0 12px; background:#0f1317; border-radius:10px; padding:3px; }
+  .seg button { flex:1; border:none; background:none; color:var(--dim); padding:8px 4px; border-radius:8px; font-size:14px; }
+  .seg button.on { background:#232a32; color:var(--text); }
+  textarea { min-height:150px; font:13px/1.4 ui-monospace, Menlo, monospace; resize:vertical; }
+  .file { width:100%; padding:12px 0; color:var(--dim); font-size:14px; }
+  .note { color:var(--dim); font-size:13px; margin:6px 2px 0; }
+  #preview { display:none; margin:14px 0 0; padding:2px 14px; background:#0f1317; }
+  .buttons { display:flex; gap:10px; }
+  .buttons button { flex:1; }
+  .cancel { margin-top:12px; padding:14px; border-radius:12px; border:1px solid #2a323b; background:none; color:var(--text); font-size:17px; }
+  .warn { color:var(--wait); }
+</style>
+</head>
+<body>
+  <h1>Home network</h1>
+  <form id="login">
+    <p>Sign in with the router's admin password.</p>
+    <input id="pw" type="password" autocomplete="current-password" placeholder="Admin password" required>
+    <button id="signin" type="submit">Sign in</button>
+  </form>
+  <div id="main">
+    <button class="ring" id="toggle" disabled><span class="big" id="big">…</span><span class="small" id="small">loading</span></button>
+    <div class="state" id="state"></div>
+    <div class="hint" id="hint"></div>
+    <div class="card">
+      <div class="row"><span>Profile</span><span id="active">—</span></div>
+      <div class="row"><span>Handshake</span><span id="hs">—</span></div>
+      <div class="row"><span>Received / sent</span><span id="traffic">—</span></div>
+      <div class="row"><span>Home endpoint</span><span id="endpoint">—</span></div>
+      <div class="row"><span>Kill switch</span><span id="kill">—</span></div>
+    </div>
+
+    <div class="head"><span>Profiles</span><button class="link" id="edit">Edit</button></div>
+    <div class="card" id="plist"><div class="empty">Loading…</div></div>
+    <button class="secondary" id="addbtn">+ Add profile</button>
+
+    <div class="card" id="addform">
+      <label for="pname">Name</label>
+      <input id="pname" type="text" maxlength="40" placeholder="e.g. Home" autocomplete="off">
+      <div class="seg" id="seg">
+        <button type="button" data-src="config" class="on">Paste</button>
+        <button type="button" data-src="file">.conf file</button>
+        <button type="button" data-src="qr">QR photo</button>
+      </div>
+      <div data-pane="config"><textarea id="ptext" placeholder="[Interface]&#10;PrivateKey = …&#10;Address = …&#10;&#10;[Peer]&#10;…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div>
+      <div data-pane="file" hidden><input class="file" id="pfile" type="file"><div class="note">The file the home router exported for this client.</div></div>
+      <div data-pane="qr" hidden><input class="file" id="pqr" type="file" accept="image/*"><div class="note">Take a photo of the QR code, or pick a screenshot (JPEG or PNG).</div></div>
+      <div class="card" id="preview">
+        <div class="row"><span>Address</span><span id="vaddr"></span></div>
+        <div class="row"><span>Endpoint</span><span id="vend"></span></div>
+        <div class="row"><span>DNS</span><span id="vdns"></span></div>
+        <div class="row"><span>Full tunnel</span><span id="vfull"></span></div>
+      </div>
+      <div class="err" id="adderr"></div>
+      <div class="buttons">
+        <button type="button" class="cancel" id="pcancel">Cancel</button>
+        <button type="button" class="primary" id="pnext">Preview</button>
+      </div>
+    </div>
+
+    <button class="logout" id="logout">Sign out</button>
+  </div>
+  <div class="err" id="err"></div>
+<script>
+const $ = id => document.getElementById(id);
+let current = null, busy = false, profiles = [], editing = false, source = "config", previewed = false;
+
+function bytes(n) {
+  if (!n) return "0";
+  const u = ["B","KB","MB","GB"]; let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return n.toFixed(i ? 1 : 0) + " " + u[i];
+}
+function age(s) {
+  if (s == null) return "never";
+  if (s < 60) return s + " s ago";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  return Math.floor(s / 3600) + " h ago";
+}
+const host = endpoint => (endpoint || "").replace(/:\d+$/, "");
+
+// Friendly words for the API's error codes; the server's text is the fallback.
+const messages = {
+  invalid_config: "This is not a WireGuard client configuration.",
+  too_many_peers: "The configuration has more than one [Peer]; homenet needs exactly one.",
+  missing_field: "The configuration lacks a required part (PrivateKey, IPv4 Address, PublicKey or Endpoint).",
+  name_required: "Give the profile a name.",
+  name_too_long: "The name is longer than 40 characters.",
+  name_taken: "Another profile already has this name.",
+  not_found: "That profile no longer exists.",
+  active_profile: "This profile is in use. Turn the tunnel off or switch to another profile first.",
+  limit_reached: "20 profiles at most. Delete one first.",
+  too_large: "Too large: a configuration may have 16 KB, a photo 10 MB.",
+  qr_not_found: "No readable QR code in the photo. Try again closer, without glare.",
+  qr_not_wireguard: "The QR code does not hold a WireGuard configuration.",
+  unsupported_image: "Only JPEG and PNG photos can be read.",
+  no_profile: "Choose a profile first.",
+};
+async function failure(r) {
+  let v = {};
+  try { v = await r.json(); } catch (e) {}
+  return messages[v.code] || v.error || ("Request failed (" + r.status + ")");
+}
+
+function render(v) {
+  current = v;
+  const t = v.tunnel || {};
+  const look = {
+    connected:  ["ON",  "tap to turn off", "var(--on)",   "Through home",            "Every device on this Wi-Fi uses the home IP."],
+    connecting: ["ON",  "tap to turn off", "var(--wait)", "No link to home yet",     "Internet is blocked until the tunnel is up (kill switch)."],
+    off:        ["OFF", "tap to turn on",  "var(--off)",  "Direct (cellular)",       "Devices on this Wi-Fi use the operator's IP."],
+  }[v.state] || ["?", "", "var(--err)", v.state, ""];
+  $("big").textContent = look[0];
+  $("small").textContent = look[1];
+  $("toggle").style.setProperty("--c", look[2]);
+  $("state").textContent = look[3];
+  $("hint").textContent = look[4];
+  $("active").textContent = v.active_profile ? v.active_profile.name : "none";
+  $("hs").textContent = t.last_handshake ? age(t.handshake_age_s) : (v.enabled ? "waiting" : "—");
+  $("traffic").textContent = t.link ? bytes(t.rx_bytes) + " / " + bytes(t.tx_bytes) : "—";
+  $("endpoint").textContent = v.profile ? host(v.profile.endpoint) : "no profile";
+  $("kill").textContent = t.kill_switch && t.kill_switch_ipv6 ? "armed" : t.kill_switch ? "IPv4 only" : "off";
+  $("err").textContent = v.last_error || "";
+  $("toggle").disabled = busy;
+  const activeId = v.active_profile ? v.active_profile.id : "";
+  const listed = profiles.find(p => p.active);
+  if ((listed ? listed.id : "") !== activeId) loadProfiles();
+}
+
+function show(view) {
+  $("login").style.display = view === "login" ? "block" : "none";
+  $("main").style.display = view === "main" ? "flex" : "none";
+}
+
+const send = (method, url, body) => fetch(url, {
+  method,
+  headers: { "Content-Type": "application/json", "X-Homenet": "1" },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+const post = (url, body) => send("POST", url, body || {});
+
+async function refresh() {
+  if (busy) return;
+  try {
+    const r = await fetch("/api/v1/status", { cache: "no-store" });
+    if (r.status === 401) { show("login"); return; }
+    show("main");
+    render(await r.json());
+  } catch (e) { $("err").textContent = "Router not reachable"; }
+}
+
+async function loadProfiles() {
+  try {
+    const r = await fetch("/api/v1/profiles", { cache: "no-store" });
+    if (r.status === 401) { show("login"); return; }
+    if (!r.ok) { $("err").textContent = await failure(r); return; }
+    profiles = (await r.json()).profiles || [];
+    renderProfiles();
+  } catch (e) { $("err").textContent = "Router not reachable"; }
+}
+
+function renderProfiles() {
+  const box = $("plist");
+  box.replaceChildren();
+  if (!profiles.length) {
+    const e = document.createElement("div");
+    e.className = "empty";
+    e.textContent = "No profiles yet. Add the one your home router exported.";
+    box.append(e);
+  }
+  for (const p of profiles) {
+    const row = document.createElement("div");
+    row.className = "prof" + (p.active ? " active" : "");
+    const txt = document.createElement("div");
+    txt.className = "txt";
+    const name = document.createElement("div");
+    name.className = "name";
+    name.textContent = p.name;
+    const sub = document.createElement("div");
+    sub.className = "sub";
+    sub.textContent = p.summary ? host(p.summary.endpoint) + " · " + p.summary.address : "unreadable";
+    txt.append(name, sub);
+    row.append(txt);
+    if (editing) {
+      row.append(button("Rename", "act", () => renameProfile(p)), button("Delete", "act del", () => deleteProfile(p)));
+    } else {
+      const mark = document.createElement("span");
+      mark.className = "mark";
+      mark.textContent = p.active ? "✓" : "";
+      row.append(mark);
+      row.addEventListener("click", () => useProfile(p));
+    }
+    box.append(row);
+  }
+  $("edit").textContent = editing ? "Done" : "Edit";
+  $("edit").style.visibility = profiles.length ? "visible" : "hidden";
+}
+
+function button(text, cls, fn) {
+  const b = document.createElement("button");
+  b.type = "button"; b.className = cls; b.textContent = text;
+  b.addEventListener("click", ev => { ev.stopPropagation(); fn(); });
+  return b;
+}
+
+async function setTunnel(body) {
+  busy = true; $("toggle").disabled = true; $("small").textContent = "working…";
+  try {
+    const r = await post("/api/v1/tunnel", body);
+    busy = false;
+    if (r.status === 401) { show("login"); return; }
+    if (r.ok || r.status === 502) render(await r.json()); // 502: saved, still trying (see the error)
+    else { $("err").textContent = await failure(r); refresh(); }
+  } catch (e) { busy = false; $("err").textContent = "Request failed"; refresh(); }
+  loadProfiles();
+}
+
+function useProfile(p) {
+  if (!current || busy || p.active) return;
+  if (current.enabled && !confirm("Switch to “" + p.name + "”? Devices reconnect through it; until it is up, internet stays blocked.")) return;
+  setTunnel({ enabled: current.enabled, profile: p.id });
+}
+
+async function renameProfile(p) {
+  const name = prompt("New name for “" + p.name + "”", p.name);
+  if (name === null || name.trim() === p.name) return;
+  const r = await send("PATCH", "/api/v1/profiles/" + encodeURIComponent(p.id), { name });
+  if (!r.ok) alert(await failure(r));
+  loadProfiles(); refresh();
+}
+
+async function deleteProfile(p) {
+  if (!confirm("Delete “" + p.name + "”? Its keys are removed from the router.")) return;
+  const r = await send("DELETE", "/api/v1/profiles/" + encodeURIComponent(p.id));
+  if (!r.ok) alert(await failure(r));
+  loadProfiles(); refresh();
+}
+
+$("edit").addEventListener("click", () => { editing = !editing; renderProfiles(); });
+
+// Add profile: a name and one source, a preview (dry run), then Save.
+function resetPreview() {
+  previewed = false;
+  $("preview").style.display = "none";
+  $("pnext").textContent = "Preview";
+  $("adderr").textContent = "";
+}
+function openForm(open) {
+  $("addform").style.display = open ? "block" : "none";
+  $("addbtn").style.display = open ? "none" : "block";
+  if (open) {
+    $("pname").value = profiles.length ? "" : "Home";
+    $("ptext").value = ""; $("pfile").value = ""; $("pqr").value = "";
+    resetPreview();
+  }
+}
+function pickSource(src) {
+  source = src;
+  for (const b of $("seg").querySelectorAll("button")) b.classList.toggle("on", b.dataset.src === src);
+  for (const pane of $("addform").querySelectorAll("[data-pane]")) pane.hidden = pane.dataset.pane !== src;
+  resetPreview();
+}
+function formData() {
+  const fd = new FormData();
+  fd.append("name", $("pname").value);
+  if (source === "config") fd.append("config", $("ptext").value);
+  const input = source === "file" ? $("pfile") : source === "qr" ? $("pqr") : null;
+  if (input) {
+    if (!input.files.length) return null;
+    fd.append(source, input.files[0]);
+  }
+  return fd;
+}
+
+$("addbtn").addEventListener("click", () => openForm(true));
+$("pcancel").addEventListener("click", () => openForm(false));
+for (const b of $("seg").querySelectorAll("button")) b.addEventListener("click", () => pickSource(b.dataset.src));
+for (const id of ["pname", "ptext", "pfile", "pqr"]) $(id).addEventListener(id === "pfile" || id === "pqr" ? "change" : "input", resetPreview);
+
+$("pnext").addEventListener("click", async () => {
+  const fd = formData();
+  if (!fd) { $("adderr").textContent = source === "qr" ? "Choose a photo of the QR code." : "Choose the .conf file."; return; }
+  const save = previewed;
+  $("pnext").disabled = true; $("adderr").textContent = "";
+  $("pnext").textContent = save ? "Saving…" : (source === "qr" ? "Reading the photo…" : "Checking…");
+  try {
+    const r = await fetch("/api/v1/profiles" + (save ? "" : "?dry_run=1"), { method: "POST", headers: { "X-Homenet": "1" }, body: fd });
+    if (r.status === 401) { show("login"); return; }
+    if (!r.ok) { $("adderr").textContent = await failure(r); $("pnext").textContent = save ? "Save" : "Preview"; return; }
+    const p = await r.json();
+    if (save) {
+      openForm(false);
+      // With the tunnel off and nothing chosen yet, the new profile becomes the choice (no change on the router).
+      if (current && !current.enabled && !current.active_profile) await setTunnel({ enabled: false, profile: p.id });
+      await loadProfiles(); refresh(); return;
+    }
+    const s = p.summary || {};
+    $("vaddr").textContent = s.address || "—";
+    $("vend").textContent = s.endpoint || "—";
+    $("vdns").textContent = s.dns || "none: DNS would go through the operator";
+    $("vdns").className = s.dns ? "" : "warn";
+    $("vfull").textContent = s.full_tunnel ? "yes" : "no (homenet sends everything through it anyway)";
+    $("preview").style.display = "block";
+    previewed = true;
+    $("pnext").textContent = "Save";
+  } catch (e) {
+    $("adderr").textContent = "Request failed";
+    $("pnext").textContent = save ? "Save" : "Preview";
+  } finally {
+    $("pnext").disabled = false;
+  }
+});
+
+$("login").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  $("signin").disabled = true; $("err").textContent = "";
+  try {
+    const r = await post("/api/v1/login", { password: $("pw").value });
+    const v = await r.json();
+    if (r.ok) { $("pw").value = ""; await refresh(); loadProfiles(); }
+    else if (r.status === 429) $("err").textContent = "Too many attempts. Try again in " + v.retry_after_s + " s.";
+    else $("err").textContent = r.status === 401 ? "Wrong password" : (v.error || "Sign-in failed");
+  } catch (e) { $("err").textContent = "Router not reachable"; }
+  $("signin").disabled = false;
+});
+
+$("logout").addEventListener("click", async () => {
+  await post("/api/v1/logout");
+  show("login");
+});
+
+$("toggle").addEventListener("click", () => {
+  if (!current || busy) return;
+  if (!current.enabled && !current.active_profile) { $("err").textContent = profiles.length ? messages.no_profile : "Add a profile first."; return; }
+  setTunnel({ enabled: !current.enabled });
+});
+
+refresh();
+loadProfiles();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

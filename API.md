@@ -1,0 +1,293 @@
+# homenet HTTP API (v1)
+
+The contract between homenet (the daemon on the router) and its clients: the Pocket Router iOS app and homenet's own
+page. Base URL `http://192.168.0.1:9191` (the address `homenet serve` listens on). Every response is JSON except the
+page (`GET /`) and `204 No Content`.
+
+Changes to this API are additive. The section "Deviations and additions" at the end lists every place where this
+document goes beyond or differs from the brief (`PROFILES-BRIEF.md`, section "Contract").
+
+## Rules for every request
+
+- **Host check (DNS rebinding guard).** The `Host` header must be exactly the listen address, `192.168.0.1:9191`.
+  Anything else gets `421 {"error": "unknown host", "code": "unknown_host"}`, before any other check.
+- **Session.** Every endpoint except the page, login and logout needs the session cookie `homenet_session` (set by
+  login, HttpOnly, SameSite=Strict, 30 days). Without it: `401 {"error": "login required", "code": "login_required"}`.
+  The `error` text `login required` is fixed: the app detects homenet by it.
+- **CSRF.** Every state change (POST, PATCH, DELETE, including login and logout) needs the header `X-Homenet: 1`.
+  Without it: `403 {"error": "missing X-Homenet header", "code": "missing_header"}`. This check comes before the
+  session check.
+- **Errors** are `{"error": "<English text>", "code": "<stable code>"}`. Clients show their own text per `code`; the
+  `error` text is for logs and may change. Unknown paths answer `404 {"error": "not found", "code": "not_found"}`.
+- **Secrets.** No response, log line or error ever contains a private key or a preshared key. Parse errors name the
+  line and the field, never the text that was sent.
+
+## Objects
+
+### Summary
+
+The redacted view of a WireGuard client config (`wgconf.Summary`). The peer key is public.
+
+| Field | Type | Notes |
+|---|---|---|
+| `address` | string | first IPv4 address of `[Interface]`, e.g. `10.5.5.7/32` |
+| `dns` | string | first IPv4 DNS server; absent when the config has none (LAN DNS then goes through the operator) |
+| `mtu` | int | absent when the config sets none |
+| `peer_public_key` | string | base64 |
+| `has_preshared_key` | bool | |
+| `endpoint` | string | `host:port` as written; the host is the home's public name or address: do not log it |
+| `allowed_ips` | [string] | as written; homenet always routes everything (0.0.0.0/0) through the tunnel anyway |
+| `persistent_keepalive_s` | int | absent when not set |
+| `full_tunnel` | bool | `allowed_ips` covers `0.0.0.0/0` |
+
+### Profile
+
+```json
+{
+  "id": "k3j5h2ab",
+  "name": "Home",
+  "active": true,
+  "created_at": "2026-12-04T10:00:00Z",
+  "summary": { "address": "10.5.5.7/32", "dns": "10.5.5.1", "peer_public_key": "…", "has_preshared_key": false,
+               "endpoint": "home.example.net:51820", "allowed_ips": ["0.0.0.0/0"], "persistent_keepalive_s": 25,
+               "full_tunnel": true }
+}
+```
+
+- `id`: opaque short string (today 8 characters of `a-z2-7`; treat it as opaque), stable across renames. Empty only
+  in a dry run.
+- `active`: this is the profile the tunnel uses (or will use when switched on). At most one profile is active. It does
+  not say whether the tunnel is on; see `GET /api/v1/status`.
+- `created_at`: RFC 3339, UTC, whole seconds.
+- `summary`: `null` only if the profile's file on the router cannot be read (should never happen).
+
+### Status
+
+`GET /api/v1/status` and `POST /api/v1/tunnel` return the same object:
+
+```json
+{
+  "enabled": true,
+  "state": "connected",
+  "tunnel": { "link": true, "kill_switch": true, "kill_switch_ipv6": true, "steering": true, "endpoint": "203.0.113.7:51820",
+              "last_handshake": "2026-12-04T10:00:00Z", "handshake_age_s": 12, "rx_bytes": 1048576, "tx_bytes": 524288 },
+  "profile": { "address": "10.5.5.7/32", "…": "the active profile's Summary" },
+  "active_profile": { "id": "k3j5h2ab", "name": "Home" },
+  "last_error": "resolve endpoint: lookup home.example.net: no such host",
+  "changed_at": "2026-12-04T09:58:00Z"
+}
+```
+
+| Field | Notes |
+|---|---|
+| `enabled` | the owner's switch |
+| `state` | `off`; `connected` (link up and a handshake younger than 3 minutes); `connecting` (switched on, LAN traffic held by the kill switch until the tunnel works) |
+| `tunnel` | live kernel state: `link` (wg0 has a peer), `kill_switch` (the IPv4 ip rule 91), `kill_switch_ipv6` (**new**, its IPv6 twin: forwarded LAN IPv6 unreachable), `steering` (ip rule 90), `endpoint`, `last_handshake`, `handshake_age_s` (the last three absent before the first handshake), `rx_bytes`, `tx_bytes` |
+| `profile` | Summary of the active profile; absent when none is active |
+| `active_profile` | **new**, `{"id", "name"}` of the active profile; absent when none is active |
+| `last_error` | why the last apply failed; absent when it worked |
+| `changed_at` | when the owner last changed the switch or picked another profile with `POST /api/v1/tunnel` (since the daemon started) |
+
+## Endpoints
+
+### `GET /`
+
+The page (HTML). No session needed; it shows the login form when the API answers 401.
+
+### `POST /api/v1/login`
+
+Body `{"password": "<router admin password>"}`. homenet checks it with the router's own login and never stores it.
+
+| Result | Body |
+|---|---|
+| `200` | `{"ok": true}` and the `homenet_session` cookie |
+| `400` | `{"error": "password required", "code": "password_required"}` |
+| `401` | `{"error": "wrong password", "code": "wrong_password"}` (answered after a 1 s delay) |
+| `429` | `{"error": "locked", "code": "locked", "retry_after_s": 300}`: the router's own lockout after 5 failures |
+| `502` | `{"error": "router login check failed", "code": "login_check_failed"}` |
+| `500` | `{"error": "cannot create session", "code": "internal"}` |
+
+### `POST /api/v1/logout`
+
+Body ignored. `200 {"ok": true}`, the cookie is cleared. Needs `X-Homenet` but no session.
+
+### `GET /api/v1/status`
+
+`200` with the Status object.
+
+### `POST /api/v1/tunnel`
+
+Body `{"enabled": true|false, "profile": "<id>"}`. `profile` is optional; without it (or with `""`) the call
+behaves as before: it switches the tunnel with the active profile. With it, the profile also becomes the active one.
+
+| Case | Result |
+|---|---|
+| applied | `200` with the Status |
+| saved, but applying failed (DNS, netlink, …) | `502` with the Status; `last_error` says why, LAN traffic stays held by the kill switch, and homenet retries every 30 s. Same as before. |
+| `enabled: true` and no profile active (none given, none chosen) | `409 {"code": "no_profile"}`; nothing changes |
+| `profile` unknown | `404 {"code": "not_found"}`; nothing changes |
+| body is not `{"enabled": bool, …}` | `400 {"code": "bad_request"}` |
+| state file cannot be written | `500 {"code": "internal"}`; nothing changes |
+
+Switching the active profile while the tunnel is on never lets LAN traffic out: the kill switch stays armed, LAN
+traffic is held while wg0 is reconfigured in place, the DNS redirect follows the new profile, and the LAN connections
+are flushed afterwards (clients reconnect within seconds). If the new profile fails, traffic stays held, the call
+answers `502`, and the owner can switch back. `{"enabled": false, "profile": "<id>"}` chooses a profile while the
+tunnel stays off (nothing changes on the router).
+
+```
+POST /api/v1/tunnel
+Cookie: homenet_session=…
+X-Homenet: 1
+Content-Type: application/json
+
+{"enabled": true, "profile": "q7rn2mxa"}
+
+200 OK
+{"enabled": true, "state": "connecting", "tunnel": {…}, "profile": {…}, "active_profile": {"id": "q7rn2mxa", "name": "Office"}}
+```
+
+### `GET /api/v1/profiles`
+
+`200 {"profiles": [Profile, …]}` in the owner's order (oldest first; new profiles go to the end). An empty store
+answers `{"profiles": []}`.
+
+### `POST /api/v1/profiles`
+
+Adds a profile. Two body forms:
+
+- JSON: `Content-Type: application/json`, `{"name": "Office", "config": "[Interface]\n…"}`.
+- Multipart: `Content-Type: multipart/form-data` with a text field `name` plus exactly one source:
+  - `config`: the config as a text field;
+  - `file`: a `.conf` file (any file name; the content is what counts);
+  - `qr`: a JPEG or PNG photo or screenshot of the QR code; the router decodes it (pure Go, no browser feature
+    needed).
+
+  Empty parts (a file input left empty) are ignored, unknown fields are ignored, and two or more non-empty sources are
+  a `bad_request`. With no source at all the config is empty, which answers `missing_field`.
+
+`?dry_run=1` runs every check and returns the Profile **without saving it** (the preview): `id` is `""`, `active` is
+`false`, `created_at` is the current time. In a dry run the name may be left out (preview first, name later); a given
+name is checked like a real save. Any other value of `dry_run` saves.
+
+| Result | Body |
+|---|---|
+| saved | `201` with the Profile (`active: false`; choose it with `POST /api/v1/tunnel`) |
+| dry run passed | `201` with the preview Profile (nothing saved) |
+| an error | see the codes below |
+
+The checks run in this order, so the cheap answers come before an image is decoded: the request itself
+(`bad_request`, `too_large` for the body or a part), the profile limit, the name, then the QR decode, the config size
+and the config itself.
+
+```
+POST /api/v1/profiles?dry_run=1
+Cookie: homenet_session=…
+X-Homenet: 1
+Content-Type: multipart/form-data; boundary=x
+
+--x
+Content-Disposition: form-data; name="name"
+
+Parents
+--x
+Content-Disposition: form-data; name="qr"; filename="IMG_0412.JPG"
+Content-Type: image/jpeg
+
+<JPEG bytes>
+--x--
+
+201 Created
+{"id": "", "name": "Parents", "active": false, "created_at": "2026-12-04T10:00:00Z",
+ "summary": {"address": "10.7.7.2/32", "dns": "10.7.7.1", "peer_public_key": "…", "has_preshared_key": false,
+             "endpoint": "parents.example.net:51820", "allowed_ips": ["0.0.0.0/0"], "full_tunnel": true}}
+```
+
+### `PATCH /api/v1/profiles/{id}`
+
+Body `{"name": "<new name>"}`. `200` with the Profile; the id stays. Renaming a profile to its own name in another
+case is allowed. Errors: `not_found`, `name_required` (also for a body without `name`), `name_too_long`,
+`name_taken`, `bad_request` (not JSON), `too_large` (body over 4 KiB).
+
+### `DELETE /api/v1/profiles/{id}`
+
+`204` with no body. The profile's file is removed from the router.
+
+- The active profile while the tunnel is on: `409 {"code": "active_profile"}`. Switch to another profile or turn the
+  tunnel off first.
+- The active profile while the tunnel is off: allowed; afterwards no profile is active, and switching the tunnel on
+  without naming a profile answers `409 no_profile`.
+- Unknown id: `404 not_found`.
+
+## Limits
+
+| What | Limit | Code |
+|---|---|---|
+| config text (JSON `config`, multipart `config` or `file`, decoded QR text) | 16 KiB | `too_large` |
+| JSON request body of `POST /api/v1/profiles` | 64 KiB | `too_large` |
+| QR image (`qr` part) | 10 MiB | `too_large` |
+| QR image dimensions | 50 megapixels, and a decoded size of at most 200 MB | `too_large` |
+| multipart request body | 11 MiB | `too_large` |
+| profiles | 20 | `limit_reached` |
+| name | 1-40 characters after trimming, unique without regard to case | `name_required`, `name_too_long`, `name_taken` |
+
+Names are normalized before the checks: invalid UTF-8 becomes U+FFFD, control characters (tabs, line breaks) become
+spaces, and the result is trimmed. Characters are counted as Unicode code points.
+
+A config must have exactly one `[Interface]` with `PrivateKey` and an IPv4 `Address`, and exactly one `[Peer]` with
+`PublicKey` and `Endpoint`. `DNS`, `MTU` (1280-1500), `PresharedKey`, `AllowedIPs` and `PersistentKeepalive` are
+optional. wg-quick extras (`PostUp`, `Table`, …) are ignored and never run. Windows line endings and a byte order
+mark are fine.
+
+## Error codes
+
+| Code | HTTP | Where | Meaning |
+|---|---|---|---|
+| `invalid_config` | 400 | create | not a WireGuard client config (syntax, a bad key or value, an unknown section, two `[Interface]`) |
+| `too_many_peers` | 400 | create | more than one `[Peer]` |
+| `missing_field` | 400 | create | a required section or field is missing (also an empty config) |
+| `name_required` | 400 | create, rename | the name is empty after trimming (a dry run may omit it) |
+| `name_too_long` | 400 | create, rename | the name is longer than 40 characters after trimming |
+| `name_taken` | 409 | create, rename | another profile has this name (case does not matter) |
+| `not_found` | 404 | rename, delete, tunnel, any unknown path | no such profile (or route) |
+| `active_profile` | 409 | delete | the profile is active and the tunnel is on |
+| `limit_reached` | 409 | create | there are already 20 profiles |
+| `too_large` | 413 | create, rename | a size limit above |
+| `qr_not_found` | 400 | create | no readable QR code in the image |
+| `qr_not_wireguard` | 400 | create | the QR code holds something else (no `[Interface]`) |
+| `unsupported_image` | 415 | create | not a readable JPEG or PNG (HEIC, GIF, a damaged file, …) |
+| `no_profile` | 409 | tunnel | switching on while no profile is active |
+| `bad_request` | 400 | create, rename, tunnel | malformed request: not JSON, a wrong `Content-Type`, two sources in one form |
+| `login_required` | 401 | every endpoint with a session | no or expired session |
+| `missing_header` | 403 | every state change | no `X-Homenet: 1` |
+| `unknown_host` | 421 | everything | wrong `Host` header |
+| `password_required` | 400 | login | no password in the body |
+| `wrong_password` | 401 | login | |
+| `locked` | 429 | login | the router's login is locked; `retry_after_s` says for how long |
+| `login_check_failed` | 502 | login | the router's own login could not be run |
+| `internal` | 500 | anywhere | the router failed (a full disk, say); the text says what |
+
+## Deviations and additions (relative to the brief's contract)
+
+1. **Codes beyond the brief's list.** `no_profile` (409) and `name_too_long` (400) were added by the coordinator on
+   2026-12-04 and are implemented as given. The brief asked for a code on every error, so the errors that existed
+   before profiles got codes too: `login_required`, `missing_header`, `unknown_host`, `password_required`,
+   `wrong_password`, `locked`, `login_check_failed`, `internal`, plus `bad_request` for malformed requests. Their
+   `error` texts and HTTP statuses are unchanged (`login required` included); only `code` was added.
+2. **`421` and unknown paths now answer JSON** (`unknown_host`, `not_found`). They answered plain text before.
+3. **Dry run status.** The brief gives one result for `POST /api/v1/profiles` ("201 with the Profile"), so a dry run
+   also answers `201`, with `id: ""` and nothing saved. Clients should accept any 2xx as success.
+4. **A dry run may omit the name** (the preview before the owner names the profile). A given name is fully checked.
+5. **HTTP statuses of the new codes** were not in the brief except `409 active_profile`; they are as listed in the
+   table above (`name_taken`, `limit_reached` and `no_profile` are `409`, `too_large` is `413`, `unsupported_image`
+   is `415`, `not_found` is `404`, the other validation errors are `400`).
+6. **Names are normalized** (control characters to spaces, invalid UTF-8 to U+FFFD) instead of being refused, so no
+   name code beyond `name_required`, `name_too_long` and `name_taken` exists.
+7. **`"profile": ""` in `POST /api/v1/tunnel`** counts as absent.
+8. **`active_profile` and `profile` are absent** (not `null`) in the Status when no profile is active.
+9. **Behaviour, not shape:** switching the tunnel on now arms the kill switch and blocks LAN IPv6 and LAN DNS before
+   the home endpoint is resolved, so a failing switch-on answers `502` with `state: "connecting"` and LAN traffic held,
+   where the old binary left the LAN open until the next repair. The LAN connections are flushed after every switch,
+   also a failed one.
+10. **`tunnel.kill_switch_ipv6`** is new in the Status (additive): the kill switch now has an IPv6 routing rule next to
+    the IPv4 one. `kill_switch` keeps its meaning (the IPv4 rule). homenet's page shows "armed" only when both are.
