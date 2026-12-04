@@ -1,0 +1,19 @@
+# homenet repository: the router-side WireGuard daemon for the ZTE U60 Pro.
+
+# Build output (scripts and DEPLOY-PROFILES.md rebuild it; the deployed sha256 is recorded there)
+/bin/
+
+# WireGuard profiles live only on the router
+*.conf
+
+# Secrets never live in this repository
+*.key
+*.pem
+.env
+.env.*
+
+# OS and editors
+.DS_Store
+.idea/
+.vscode/
+*.swp
