@@ -11,10 +11,13 @@
 # - The daemon leaves markers for this boot in /tmp/backpocket, a folder of mode 0700 that it owns: applied once it
 #   applied the saved state, healthy once it serves its page and finished its start-up. A marker counts only when the
 #   folder and the file belong to the launcher's own user (root) and neither is a symlink.
-# - A boot counts as failed (failed-boots) when the daemon ran and exited with an error without ever getting healthy
-#   in it; a healthy start clears the count. A power cut never counts.
-# - Boot guard: at 3 failed boots in a row, a pending update is rolled back to its .prev build and the launcher goes
-#   on; with nothing to roll back to, DISABLE is created and the router runs as stock.
+# - A boot counts as failed when the daemon did not get healthy in it and either exited with an error (the launcher
+#   leaves boot-failed) or ran 90 s and hung until a reboot (the daemon's slow-start note, which the launcher removes
+#   whenever it sees a start end). The next boot adds it to failed-boots; a healthy start clears all three. A power
+#   cut alone never counts.
+# - Boot guard: at 3 failed boots in a row, or a pending update's fifth failed start (the last one hung until a
+#   reboot), the update is rolled back to its .prev build and the launcher goes on; with nothing to roll back to,
+#   DISABLE is created and the router runs as stock.
 # - If the owner left the tunnel on, the kill switch is armed at once (IPv4 and IPv6), before the daemon is ready.
 # - After the firmware's boot marker the daemon runs. After an exit the launcher waits 5 s, doubling up to 60 s; a
 #   run of 10 minutes or more starts again from 5 s.
@@ -76,7 +79,7 @@ rollback() {
 		return 1
 	fi
 	echo "$rb_what at=$(date +%s) $1" >"$DIR/rolled-back"
-	rm -f "$DIR/pending-update" "$DIR/pending-fails" "$DIR/failed-boots"
+	rm -f "$DIR/pending-update" "$DIR/pending-fails" "$DIR/failed-boots" "$DIR/boot-failed"
 	marked healthy && rm -f "$MARKS/healthy" # the previous build has to get healthy on its own
 	log "the update ($rb_what) did not start ($1): rolled back to the previous build"
 }
@@ -111,6 +114,22 @@ if [ -f "$LOG" ] && [ "$(wc -c <"$LOG")" -gt 524288 ]; then
 fi
 
 log "boot hook"
+# The last boot, counted once. A start that hung until the reboot also costs a pending update one of its tries.
+[ -e "$DIR/boot-failed" ] && log "the last boot failed: the daemon exited before it got healthy"
+[ -e "$DIR/slow-start" ] && log "the last boot failed: a start hung until the reboot ($(cat "$DIR/slow-start"))"
+if [ -e "$DIR/slow-start" ] && [ -e "$DIR/pending-update" ] && [ -e "$BIN.prev" ]; then
+	echo $(($(count pending-fails) + 1)) >"$DIR/pending-fails"
+fi
+if [ -e "$DIR/boot-failed" ] || [ -e "$DIR/slow-start" ]; then
+	echo $(($(count failed-boots) + 1)) >"$DIR/failed-boots"
+fi
+rm -f "$DIR/boot-failed" "$DIR/slow-start"
+tries=$(count pending-fails)
+if [ "$tries" -ge 5 ] && [ -e "$DIR/pending-update" ] && [ -e "$BIN.prev" ] && ! rollback "tries=$tries"; then
+	echo "pending-fails=$tries at=$(date +%s)" >"$DIR/DISABLE"
+	log "boot guard: the update failed $tries starts and cannot be rolled back; DISABLE created, the router runs as stock"
+	exit 0
+fi
 boots=$(count failed-boots)
 if [ "$boots" -ge 3 ]; then
 	if rollback "boots=$boots"; then
@@ -141,9 +160,8 @@ done
 log "firmware boot done (waited $((i * 2)) s)"
 
 delay=5
-fails=""  # uptimes of the last failed exits, at most 5
-failed=0  # failed exits in this boot
-counted=0 # this boot is counted in failed-boots
+fails="" # uptimes of the last failed exits, at most 5
+failed=0 # failed exits in this boot
 while :; do
 	if [ -e "$DIR/DISABLE" ] || [ -e "$DIR/STOP" ]; then
 		log "DISABLE or STOP found, launcher stops"
@@ -158,6 +176,7 @@ while :; do
 	"$BIN" serve -dir "$DIR" >>"$LOG" 2>&1
 	code=$?
 	end=$(now)
+	rm -f "$DIR/slow-start" # this start ended where the launcher sees it: it counts here, not at the next boot
 	if [ -e "$DIR/STOP" ]; then
 		log "backpocket exited with $code, STOP found, launcher stops"
 		break
@@ -169,10 +188,7 @@ while :; do
 		[ $# -gt 5 ] && shift $(($# - 5))
 		fails="$*"
 		failed=$((failed + 1))
-		if [ "$counted" = 0 ] && ! marked healthy; then
-			echo $(($(count failed-boots) + 1)) >"$DIR/failed-boots" # it ran and never got healthy: this boot failed
-			counted=1
-		fi
+		marked healthy || : >"$DIR/boot-failed" # it ran and never got healthy: this boot failed
 		tried=0 # a pending update still had tries left, or was just rolled back: no crash guard
 		stuck=0 # its rollback failed: give up
 		if [ -e "$DIR/pending-update" ] && [ -e "$BIN.prev" ]; then
@@ -181,7 +197,7 @@ while :; do
 			if [ "$tries" -lt 5 ]; then
 				tried=1 # an update gets its 5 tries, also across reboots
 			elif rollback "code=$code"; then
-				tried=1 fails="" failed=0 counted=0 delay=5
+				tried=1 fails="" failed=0 delay=5
 			else
 				stuck=1
 			fi

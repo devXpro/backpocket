@@ -123,5 +123,6 @@ Setup.
   per IP address, shared behind a carrier's NAT) and fall back to the stable path when that quota is used up, so a
   beta router then sees the latest stable release until its next check.
 - Routers run builds of several versions with whatever launcher Setup last placed: keep the launcher's protocol
-  (`internal/layout`: `pending-update`, `pending-fails`, `rolled-back`, `stopped`, `failed-boots`, `STOP`, `DISABLE`
-  and the markers `applied` and `healthy` in `/tmp/backpocket`) compatible between releases.
+  (`internal/layout`: `pending-update`, `pending-fails`, `rolled-back`, `stopped`, `failed-boots`, `boot-failed`,
+  `slow-start`, `STOP`, `DISABLE` and the markers `applied` and `healthy` in `/tmp/backpocket`) compatible between
+  releases.

@@ -248,7 +248,7 @@ func withoutHooks(lines []line) []line {
 // startBlockers keep Backpocket from starting, or roll it back to a build a
 // reinstall replaced: hook install clears them, because installing the hook
 // means "start this build".
-var startBlockers = []string{layout.Disable, layout.Stop, layout.FailedBoots,
+var startBlockers = []string{layout.Disable, layout.Stop, layout.FailedBoots, layout.BootFailed, layout.SlowStart,
 	layout.PendingUpdate, layout.PendingFails, layout.RolledBack, layout.Binary + layout.Prev, layout.Launcher + layout.Prev}
 
 // Hook runs "backpocket hook install|remove|status".

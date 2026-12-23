@@ -672,6 +672,12 @@ func TestLauncherNotesBecomeTheStatus(t *testing.T) {
 	if r.file(layout.PendingUpdate) != "<none>" || r.file(layout.PendingFails) != "<none>" {
 		t.Error("an interrupted update must be cleared for the launcher too")
 	}
+	// Rolled back at boot: its fifth start hung until a restart, so there is no exit code.
+	put(t, filepath.Join(r.dir, layout.RolledBack), "from=1.0.0 to=1.0.2 at=1798106400 tries=5\n")
+	again.Started()
+	if l := again.Status().Last; l == nil || l.Kind != EventRolledBack || l.Reason != "it failed to start 5 times" {
+		t.Errorf("rolled back at boot: %+v", l)
+	}
 }
 
 func TestAutoInstall(t *testing.T) {

@@ -604,9 +604,12 @@ func (u *Updater) Started() {
 	if note, ok := u.takeNote(layout.RolledBack); ok {
 		u.Log.Printf("update: the launcher rolled %s back to %s", note["to"], u.Current)
 		u.saved.RolledBackFrom, u.saved.Skip = note["to"], note["to"]
-		reason := "it failed to start 5 times (last exit code " + note["code"] + ")"
-		if note["boots"] != "" {
+		reason := "it failed to start 5 times" // the last one hung until a restart ("tries=5")
+		switch {
+		case note["boots"] != "":
 			reason = "it did not get healthy in " + note["boots"] + " boots in a row"
+		case note["code"] != "":
+			reason += " (last exit code " + note["code"] + ")"
 		}
 		u.saved.Last = &Event{Kind: EventRolledBack, Version: note["to"], From: u.Current, At: noteTime(note, now), Reason: reason}
 	}

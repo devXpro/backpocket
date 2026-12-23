@@ -21,7 +21,9 @@ const (
 	Stop    = "STOP"    // the launcher ends and the daemon undoes its changes on the way out (uninstall)
 
 	// The launcher's protocol with the daemon.
-	FailedBoots   = "failed-boots"   // boots in a row in which the daemon ran and never got healthy
+	FailedBoots   = "failed-boots"   // boots in a row in which the daemon ran and never got healthy, counted at the next boot
+	BootFailed    = "boot-failed"    // the launcher saw the daemon fail in this boot before it got healthy
+	SlowStart     = "slow-start"     // the daemon ran 90 s without getting healthy; the launcher removes it when it sees that start end
 	PendingUpdate = "pending-update" // "from=X to=Y", written by the updater, removed once the new build is confirmed
 	PendingFails  = "pending-fails"  // failed starts of the pending update, across boots
 	RolledBack    = "rolled-back"    // the launcher rolled an update back: "from=X to=Y at=T code=N" or "... boots=N"

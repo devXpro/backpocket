@@ -117,10 +117,11 @@ background and returns at once.
   file has no exit at all. It also removes the legacy line
   `[ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & )` and any extra copy of its own line.
   It also deletes from `/data/backpocket` what keeps this build from starting, or would roll it back to another one:
-  `DISABLE`, `STOP`, `failed-boots`, and an update's leftovers (`pending-update`, `pending-fails`, `rolled-back`,
-  `backpocket.prev`, `start.sh.prev`). Installing the hook means "start this build at the next boot": this is how
-  Install and Repair clear the boot guard, and a reinstall over an unconfirmed update is never rolled back to that
-  update's `.prev`. `changed` is `true` if rc.local or one of those files changed.
+  `DISABLE`, `STOP`, `failed-boots` (with `boot-failed` and `slow-start`), and an update's leftovers
+  (`pending-update`, `pending-fails`, `rolled-back`, `backpocket.prev`, `start.sh.prev`). Installing the hook means
+  "start this build at the next boot": this is how Install and Repair clear the boot guard, and a reinstall over an
+  unconfirmed update is never rolled back to that update's `.prev`. `changed` is `true` if rc.local or one of those
+  files changed.
 - **remove** deletes the hook line and the legacy line.
 - **status** reads only.
 
@@ -217,7 +218,7 @@ step 1, with these error codes when step 1 fails.
 | `DISABLE` | no start at boot. The owner's off switch; the boot guard writes its reason into it. `hook install` clears it |
 | `STOP` | the launcher ends; written by uninstall |
 | `CLIENTS_OFF`, `SHAPER_DRY_RUN` | the owner's switches for the Devices part |
-| `failed-boots`, `pending-update`, `pending-fails`, `rolled-back`, `stopped` | the launcher's guards (see `deploy/start.sh`). The daemon also leaves the markers `applied` and `healthy` for the boot in `/tmp/backpocket` (mode `0700`, root's: the launcher trusts no other) |
+| `failed-boots`, `boot-failed`, `slow-start`, `pending-update`, `pending-fails`, `rolled-back`, `stopped` | the launcher's guards (see `deploy/start.sh`). `boot-failed` (the launcher saw the daemon fail before it got healthy) and `slow-start` (the daemon ran 90 s without getting healthy, left in case it hangs until a restart) are counted into `failed-boots` at the next boot. The daemon also leaves the markers `applied` and `healthy` for the boot in `/tmp/backpocket` (mode `0700`, root's: the launcher trusts no other) |
 | `rc.local.bak` | `/etc/rc.local` as it was before the last hook change |
 
 ## Install, repair and remove, in order

@@ -265,7 +265,7 @@ func TestHookCommand(t *testing.T) {
 	}
 	// Install also clears what keeps Backpocket from starting, and an update's leftovers: a reinstall over an
 	// unconfirmed update must not be rolled back to that update's .prev (review finding 13).
-	cleared := []string{layout.Disable, layout.Stop, layout.FailedBoots, layout.PendingUpdate, layout.PendingFails,
+	cleared := []string{layout.Disable, layout.Stop, layout.FailedBoots, layout.BootFailed, layout.SlowStart, layout.PendingUpdate, layout.PendingFails,
 		layout.RolledBack, layout.Binary + layout.Prev, layout.Launcher + layout.Prev}
 	for _, name := range cleared {
 		write(t, filepath.Join(s.Dir, name), "x\n", 0o644)

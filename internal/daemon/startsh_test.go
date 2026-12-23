@@ -78,6 +78,7 @@ type boot struct {
 	t      *testing.T
 	dir    string // BACKPOCKET_DIR
 	bin    string // the fake commands on PATH
+	booted string // BACKPOCKET_BOOT_DONE: the firmware's boot marker, "1"
 	state  string // the fake router's state file
 	uptime string // BACKPOCKET_UPTIME: the launcher's clock, in seconds
 	trace  string // one line per daemon start and per sleep
@@ -102,14 +103,14 @@ func newBoot(t *testing.T, stateJSON string) *boot {
 		}
 	}
 	b := &boot{t: t, dir: dir, bin: bin, state: filepath.Join(tmp, "router.json"), uptime: filepath.Join(tmp, "uptime"),
-		trace: filepath.Join(tmp, "trace"), marks: filepath.Join(tmp, "marks")}
+		trace: filepath.Join(tmp, "trace"), marks: filepath.Join(tmp, "marks"), booted: filepath.Join(tmp, "booted")}
 	files := map[string]string{
-		b.uptime:                     "1000.00 1800.00\n",
-		filepath.Join(tmp, "booted"): "1\n",
-		filepath.Join(bin, "sleep"):  "#!/bin/sh\necho \"sleep:$1\" >>\"$TRACE\"\n" + advance("$1"),
+		b.uptime:                    "1000.00 1800.00\n",
+		b.booted:                    "1\n",
+		filepath.Join(bin, "sleep"): "#!/bin/sh\necho \"sleep:$1\" >>\"$TRACE\"\n" + advance("$1"),
 		filepath.Join(dir, "backpocket"): "#!/bin/sh\n" + fakeDown + // one healthy "serve", then the launcher stops
 			"touch \"$BACKPOCKET_MARKS/applied\" \"$BACKPOCKET_MARKS/healthy\"\n" +
-			"echo serve >>\"$TRACE\"\necho \"$*\" >\"$TRACE.args\"\nrm -f \"$BACKPOCKET_DIR/failed-boots\"\ntouch \"$BACKPOCKET_DIR/DISABLE\"\n",
+			"echo serve >>\"$TRACE\"\necho \"$*\" >\"$TRACE.args\"\nrm -f \"$BACKPOCKET_DIR/failed-boots\" \"$BACKPOCKET_DIR/boot-failed\" \"$BACKPOCKET_DIR/slow-start\"\ntouch \"$BACKPOCKET_DIR/DISABLE\"\n",
 	}
 	for path, body := range files {
 		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
@@ -122,7 +123,7 @@ func newBoot(t *testing.T, stateJSON string) *boot {
 		}
 	}
 	b.env = []string{"PATH=" + bin + ":/usr/bin:/bin", "BACKPOCKET_DIR=" + dir, "BACKPOCKET_FAKE_ROUTER=" + b.state,
-		"BACKPOCKET_UPTIME=" + b.uptime, "BACKPOCKET_BOOT_DONE=" + filepath.Join(tmp, "booted"), "TRACE=" + b.trace,
+		"BACKPOCKET_UPTIME=" + b.uptime, "BACKPOCKET_BOOT_DONE=" + b.booted, "TRACE=" + b.trace,
 		"BACKPOCKET_MARKS=" + b.marks}
 	return b
 }
@@ -338,8 +339,9 @@ func TestLauncherCrashGuardStopsUntilTheNextBoot(t *testing.T) {
 		if s := b.file("stopped"); !strings.HasPrefix(s, "at=") || !strings.HasSuffix(s, " code=2") {
 			t.Errorf("stopped = %q", s)
 		}
-		if want := map[bool]string{false: "1", true: "<none>"}[healthyFirst]; b.file("failed-boots") != want || !strings.Contains(log, "crash guard") {
-			t.Errorf("failed-boots = %q\n%s", b.file("failed-boots"), log)
+		// The failed boot is left for the next boot to count ("" is the empty boot-failed).
+		if want := map[bool]string{false: "", true: "<none>"}[healthyFirst]; b.file("boot-failed") != want || !strings.Contains(log, "crash guard") {
+			t.Errorf("boot-failed = %q\n%s", b.file("boot-failed"), log)
 		}
 	}
 }
@@ -478,12 +480,86 @@ func TestLauncherCountsOnlyBootsInWhichTheDaemonFailed(t *testing.T) {
 	if got := b.lines(); len(got) != 4 {
 		t.Errorf("starts %q", got)
 	}
-	// One failed exit, then the power goes: that boot counts, once. Then a healthy start clears the count.
+	// One failed exit, then the power goes: that boot counts, once, at the next boot.
 	b.put("failed-boots", "1\n")
 	b.build("backpocket", "b2", 1, 1, "[ $n -ge 2 ] && { "+powerCut+"; }")
 	b.start()
-	if b.file("failed-boots") != "2" {
-		t.Errorf("failed-boots = %q, want 2", b.file("failed-boots"))
+	if b.file("failed-boots") != "1" || b.file("boot-failed") != "" {
+		t.Errorf("failed-boots %q, boot-failed %q", b.file("failed-boots"), b.file("boot-failed"))
+	}
+	// The next boots: the power goes before the daemon runs, twice. The failed boot counts in the first, and
+	// nothing more in the second.
+	b.lines()
+	if err := os.WriteFile(b.booted, []byte("0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(b.bin, "sleep"), []byte("#!/bin/sh\n"+powerCut+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		b.start()
+	}
+	if got := b.lines(); len(got) != 0 || b.file("failed-boots") != "2" || b.file("boot-failed") != "<none>" {
+		t.Errorf("power cuts before the daemon: starts %q, failed-boots %q, boot-failed %q", got, b.file("failed-boots"), b.file("boot-failed"))
+	}
+}
+
+// Review 2, finding 2: a start that hangs until the owner restarts the router
+// counts at the next boot through the daemon's slow-start note, as a failed
+// boot and as a failed start of a pending update; the launcher removes the
+// note of a start it saw end, which it counts itself.
+func TestLauncherCountsAStartThatHungUntilAReboot(t *testing.T) {
+	note := "echo \"version=1.0.1 at=1798106400\" >\"$BACKPOCKET_DIR/slow-start\"\n"
+	b := newBoot(t, "")
+	b.build("backpocket", "b", 90, 0, note+powerCut) // 90 s without getting healthy, then the power goes
+	for boot := 1; boot <= 3; boot++ {
+		log := b.start()
+		want := map[int]string{1: "<none>", 2: "1", 3: "2"}[boot]
+		if b.file("failed-boots") != want || b.file("slow-start") == "<none>" {
+			t.Fatalf("boot %d: failed-boots %q, want %q; slow-start %q\n%s", boot, b.file("failed-boots"), want, b.file("slow-start"), log)
+		}
+		if boot > 1 && !strings.Contains(log, "a start hung until the reboot (version=1.0.1 at=1798106400)") {
+			t.Errorf("boot %d: the log must say why:\n%s", boot, log)
+		}
+	}
+	log := b.start() // the third failed boot is counted: the boot guard
+	if got := b.lines(); len(got) != 3 || !strings.HasPrefix(b.file("DISABLE"), "failed-boots=3 at=") {
+		t.Errorf("starts %q, DISABLE %q\n%s", got, b.file("DISABLE"), log)
+	}
+
+	// A pending update whose fifth start hangs is rolled back at the next boot.
+	b = newBoot(t, "")
+	b.put("pending-update", "from=1.0.0 to=1.0.1\n")
+	b.put("pending-fails", "4\n")
+	b.build("backpocket", "new", 90, 0, note+powerCut)
+	b.build("backpocket.prev", "old", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
+	b.start()
+	log = b.start()
+	if got := b.lines(); !slices.Equal(got, []string{"new", "old"}) {
+		t.Errorf("starts %q\n%s", got, log)
+	}
+	if s := b.file("rolled-back"); !strings.HasPrefix(s, "from=1.0.0 to=1.0.1 at=") || !strings.HasSuffix(s, " tries=5") {
+		t.Errorf("rolled-back = %q", s)
+	}
+	for name, want := range map[string]string{"pending-update": "<none>", "pending-fails": "<none>", "failed-boots": "<none>",
+		"slow-start": "<none>", "DISABLE": "<none>"} {
+		if got := b.file(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+
+	// The note of a start the launcher saw end goes at once: the launcher counts that start itself. The second
+	// start looks for it, then the power goes.
+	b = newBoot(t, "")
+	b.build("backpocket", "b", 90, 1, "[ $n -ge 2 ] && { [ -e \"$BACKPOCKET_DIR/slow-start\" ] && echo stale-note >>\"$TRACE\"; "+powerCut+"; }\n"+note)
+	b.start()
+	if got := b.lines(); !slices.Equal(got, []string{"b", "sleep:5", "b"}) || b.file("boot-failed") != "" {
+		t.Errorf("starts %q, boot-failed %q", got, b.file("boot-failed"))
+	}
+	b.build("backpocket", "b2", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
+	b.start()
+	if b.file("failed-boots") != "1" {
+		t.Errorf("one failed boot counted twice or not at all: failed-boots %q", b.file("failed-boots"))
 	}
 }
 
@@ -645,11 +721,11 @@ func TestLauncherTrustsOnlyItsOwnMarkers(t *testing.T) {
 				starts++
 			}
 		}
-		if c.trusted && (starts != 6 || b.file("stopped") != "<none>" || b.file("failed-boots") != "<none>") {
-			t.Errorf("%s: starts %d, stopped %q, failed-boots %q\n%s", c.name, starts, b.file("stopped"), b.file("failed-boots"), log)
+		if c.trusted && (starts != 6 || b.file("stopped") != "<none>" || b.file("boot-failed") != "<none>") {
+			t.Errorf("%s: starts %d, stopped %q, boot-failed %q\n%s", c.name, starts, b.file("stopped"), b.file("boot-failed"), log)
 		}
-		if !c.trusted && (starts != 5 || b.file("stopped") == "<none>" || b.file("failed-boots") != "1") {
-			t.Errorf("%s: trusted a fake marker: starts %d, stopped %q, failed-boots %q\n%s", c.name, starts, b.file("stopped"), b.file("failed-boots"), log)
+		if !c.trusted && (starts != 5 || b.file("stopped") == "<none>" || b.file("boot-failed") != "") {
+			t.Errorf("%s: trusted a fake marker: starts %d, stopped %q, boot-failed %q\n%s", c.name, starts, b.file("stopped"), b.file("boot-failed"), log)
 		}
 	}
 }
@@ -657,10 +733,11 @@ func TestLauncherTrustsOnlyItsOwnMarkers(t *testing.T) {
 func TestLauncherBootGuardLeavesAStockRouter(t *testing.T) {
 	b := newBoot(t, `{"enabled":true,"profile":"abcdefgh"}`)
 	b.build("backpocket", "b", 1, 1, "") // never healthy
+	// Each boot counts at the next one.
 	for boot := 1; boot <= 3; boot++ {
 		b.start()
-		if got := b.file("failed-boots"); got != strconv.Itoa(boot) {
-			t.Fatalf("boot %d: failed-boots = %q", boot, got)
+		if got := b.file("failed-boots"); got != map[int]string{1: "<none>", 2: "1", 3: "2"}[boot] || b.file("boot-failed") != "" {
+			t.Fatalf("boot %d: failed-boots = %q, boot-failed %q", boot, got, b.file("boot-failed"))
 		}
 		if got := b.lines(); len(got) != 9 {
 			t.Fatalf("boot %d: starts %q", boot, got)
@@ -691,8 +768,8 @@ func TestLauncherBootGuardLeavesAStockRouter(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.start()
-	if got := b.lines(); len(got) != 9 || b.file("failed-boots") != "1" {
-		t.Errorf("after hook install: starts %q, failed-boots %q", got, b.file("failed-boots"))
+	if got := b.lines(); len(got) != 9 || b.file("failed-boots") != "<none>" || b.file("boot-failed") != "" {
+		t.Errorf("after hook install: starts %q, failed-boots %q, boot-failed %q", got, b.file("failed-boots"), b.file("boot-failed"))
 	}
 }
 
@@ -724,7 +801,7 @@ func TestLauncherRunsServeWithItsFolder(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(args)) != "serve -dir "+b.dir {
 		t.Errorf("serve args %q (%v)", args, err)
 	}
-	if b.file("failed-boots") != "<none>" {
+	if b.file("failed-boots") != "<none>" || b.file("boot-failed") != "<none>" {
 		t.Error("a healthy start must leave no failed boot")
 	}
 }

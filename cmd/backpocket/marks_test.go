@@ -1,9 +1,15 @@
 package main
 
 import (
+	"io"
+	"log"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
+
+	"github.com/devXpro/backpocket/internal/layout"
 )
 
 // Review 2, finding 6: the markers live in a folder of mode 0700 that the
@@ -65,5 +71,51 @@ func TestWriteMarker(t *testing.T) {
 	}
 	if err := writeMarker(file, "healthy", "x\n"); err == nil {
 		t.Error("a file in the folder's place was accepted")
+	}
+}
+
+// Review 2, finding 2: a start that is not healthy after a while leaves the
+// slow-start note for the next boot, also when it hangs for good; healthy
+// removes it with the evidence of failed boots, and a start that ends or gets
+// healthy in time leaves none.
+func TestStartWatch(t *testing.T) {
+	dir := t.TempDir()
+	logger := log.New(io.Discard, "", 0)
+	note := filepath.Join(dir, layout.SlowStart)
+	read := func() string {
+		b, err := os.ReadFile(note)
+		if err != nil {
+			return "<none>"
+		}
+		return string(b)
+	}
+
+	w := watchStart(dir, "1.0.1", 10*time.Millisecond, logger)
+	for deadline := time.Now().Add(5 * time.Second); read() == "<none>" && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if s := read(); !strings.HasPrefix(s, "version=1.0.1 at=") {
+		t.Fatalf("note %q", s)
+	}
+	for _, name := range []string{layout.BootFailed, layout.FailedBoots} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("2\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.healthy()
+	for _, name := range []string{layout.SlowStart, layout.BootFailed, layout.FailedBoots} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err == nil {
+			t.Errorf("%s left after healthy", name)
+		}
+	}
+
+	// Healthy in time, or ended in time: no note.
+	for _, end := range []func(*startWatch){(*startWatch).healthy, (*startWatch).stop} {
+		w := watchStart(dir, "1.0.1", 30*time.Millisecond, logger)
+		end(w)
+		time.Sleep(60 * time.Millisecond)
+		if s := read(); s != "<none>" {
+			t.Errorf("note after an end in time: %q", s)
+		}
 	}
 }

@@ -44,8 +44,9 @@ Setup cannot reach the router at all, so Setup offers to turn the router's autom
   chain, stock services, the USB settings, firmware updates or the ZTE cloud, and it adds no SSH server.
 - It never restarts the router. A broken Backpocket leaves a working stock router: an update that does not start is
   rolled back to the previous build (also across restarts); a build that keeps failing is stopped until the next
-  boot; and after three boots in a row in which it ran and never got healthy, a pending update is rolled back, or,
-  with nothing to roll back to, Backpocket turns itself off until Setup's Repair or a reinstall.
+  boot; and after three boots in a row in which it never got healthy (it failed, or hung until the router was
+  restarted), a pending update is rolled back, or, with nothing to roll back to, Backpocket turns itself off until
+  Setup's Repair or a reinstall.
 - With the VPN on, the kill switch holds the devices' traffic while the tunnel is down and Backpocket runs: that is
   its job. At boot it is armed before Backpocket starts. If Backpocket then keeps failing and gives up while the
   tunnel does not carry the devices' traffic, it takes the whole tunnel down, the kill switch and the DNS and IPv6

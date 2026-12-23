@@ -24,8 +24,10 @@
 //
 // deploy/start.sh runs serve and restarts it. Once serve answers on its port
 // and finished its start-up it is healthy: it clears the launcher's count of
-// failed boots and confirms an update; a start-up that takes more than three
-// minutes ends with an error, so the launcher's guards see it.
+// failed boots and confirms an update. A start-up that is not healthy after
+// 90 seconds leaves a note that the next boot counts, in case it hangs until a
+// restart; one that takes more than 100 seconds ends with an error, so the
+// launcher's guards see it.
 package main
 
 import (
@@ -143,9 +145,13 @@ func (l *lazyLog) Write(p []byte) (int, error) {
 	return l.f.Write(p)
 }
 
-// startupLimit bounds the start-up: a build that cannot get healthy in time
-// exits with an error, so the launcher's guards count it.
-const startupLimit = 3 * time.Minute
+// The start-up's bounds: a build not healthy after slowStart leaves the
+// slow-start note (startWatch), and one that cannot get healthy within
+// startupLimit exits with an error, so the launcher's guards count it.
+const (
+	slowStart    = 90 * time.Second
+	startupLimit = 100 * time.Second
+)
 
 // serve runs until SIGTERM/SIGINT. Exiting leaves the tunnel as it is (with
 // the tunnel on, the kill switch keeps holding LAN traffic) and the speed
@@ -155,6 +161,10 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 	logger := log.New(os.Stderr, "backpocket: ", log.LstdFlags)
 	version, commit := buildinfo.Get()
 	logger.Printf("Backpocket %s (%s) starting", version, commit)
+	// Whatever hangs below, this note tells the next boot about a start that
+	// never got healthy.
+	watch := watchStart(dir, version, slowStart, logger)
+	defer watch.stop()
 	// A start-up that hangs before the main loop below can end it ends here,
 	// so the launcher's guards count it.
 	hang := time.AfterFunc(startupLimit+30*time.Second, func() {
@@ -271,7 +281,7 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 		if running && isApplied && isBound && confirm == nil { // serving and the saved state applied: healthy
 			deadline.Stop()
 			hang.Stop()
-			_ = os.Remove(filepath.Join(dir, layout.FailedBoots)) // this boot no longer counts as failed
+			watch.healthy() // neither this boot nor the ones before it count as failed
 			if err := writeMarker(layout.MarkerDir, layout.HealthyMarker, version+"\n"); err != nil {
 				logger.Printf("marker: %v", err)
 			}
