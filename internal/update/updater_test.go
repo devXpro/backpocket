@@ -619,6 +619,20 @@ func TestBetaFallsBackToStableOnTheRequestLimit(t *testing.T) {
 	if s := r2.check(); s.State != StateIdle || s.Reason != "" {
 		t.Errorf("rate limit on the newest beta: %+v", s)
 	}
+	// Review 2, finding 5: on the latest stable, a beta found before stays on offer when the fallback offers
+	// nothing.
+	r3 := newRouter(t, g, key, "1.0.1")
+	if _, err := r3.u.SetSettings(&beta, nil); err != nil {
+		t.Fatal(err)
+	}
+	g.limited = false
+	if s := r3.check(); s.State != StateAvailable || s.Available.Version != "1.1.0-beta.1" {
+		t.Fatalf("beta through the API: %+v", s)
+	}
+	g.limited = true
+	if s := r3.check(); s.State != StateAvailable || s.Available.Version != "1.1.0-beta.1" || s.Reason != "" {
+		t.Errorf("the fallback wiped the beta on offer: %+v", s)
+	}
 	// Any other API failure is a failure: only the request limit falls back.
 	g.limited, g.broken = false, true
 	g.reset()

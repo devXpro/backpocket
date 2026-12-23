@@ -319,10 +319,11 @@ func (u *Updater) runCheck() {
 // one, verifies its manifest. nil means nothing to install. Stable reads the
 // latest release through its download links, never the API; beta needs the
 // API (the only way to see pre-releases) and, when its request limit is
-// reached, checks the latest stable release instead.
+// reached, checks the latest stable release instead. That path cannot see a
+// pre-release: when it offers nothing, a beta found before stays on offer.
 func (u *Updater) check(ctx context.Context) (*offer, error) {
 	u.mu.Lock()
-	channel, skip := u.settings.Channel, u.saved.Skip
+	channel, skip, prev := u.settings.Channel, u.saved.Skip, u.saved.Available
 	u.mu.Unlock()
 	if channel != Beta {
 		return u.checkLatest(ctx, channel, skip)
@@ -331,7 +332,12 @@ func (u *Updater) check(ctx context.Context) (*offer, error) {
 	var limited RateLimitError
 	if errors.As(err, &limited) {
 		u.Log.Printf("update: %v; checking the latest stable release instead", err)
-		return u.checkLatest(ctx, channel, skip)
+		off, err = u.checkLatest(ctx, channel, skip)
+		if err == nil && off == nil && prev != nil {
+			if v, perr := ParseVersion(prev.Version); perr == nil && u.wanted(v, skip) {
+				return prev, nil
+			}
+		}
 	}
 	return off, err
 }

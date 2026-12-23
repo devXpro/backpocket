@@ -121,7 +121,8 @@ Setup.
 
 - Checks need no token. Stable checks use only the download links; beta checks use the REST API (60 requests an hour
   per IP address, shared behind a carrier's NAT) and fall back to the stable path when that quota is used up, so a
-  beta router then sees the latest stable release until its next check.
+  beta router then sees the latest stable release until its next check; a beta already on offer stays when that
+  path offers nothing.
 - Routers run builds of several versions with whatever launcher Setup last placed: keep the launcher's protocol
   (`internal/layout`: `pending-update`, `pending-fails`, `rolled-back`, `stopped`, `failed-boots`, `boot-failed`,
   `slow-start`, `STOP`, `DISABLE` and the markers `applied` and `healthy` in `/tmp/backpocket`) compatible between
