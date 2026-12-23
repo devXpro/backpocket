@@ -47,11 +47,14 @@ type World struct {
 	FailsLeft    int
 	LockFor      time.Duration
 	LockedUntil  time.Time
-	USBMode      string // "rndis" or "debug"
-	AutoUpdate   string // dm_update_mode "1" or "0"
+	USBMode      string   // "user" (B02's boot mode), "debug", or whatever NormalMode says
+	NormalMode   string   // the mode the router boots in: "user" on B02
+	USBSets      []string // every mode set through zwrt_bsp.usb set (HTTP and adb), in order
+	AutoUpdate   string   // dm_update_mode "1" or "0"
 	RebootDelay  time.Duration
 	SessionTTL   time.Duration
 	Unreachable  bool // the stock web doesn't answer (rebooting)
+	NetworkDown  bool // only the network to the router is gone (the computer's link was the USB cable); adb still works
 	Rebooted     int
 	DataCable    bool // false: a charge-only cable, adb never sees the router
 	NoPermission bool // Linux without the udev rule: adb lists "no permissions"
@@ -87,7 +90,7 @@ type World struct {
 func New() *World {
 	return &World{
 		Password: "admin-pass", Model: "MU5250", Firmware: "STD_PL_MU5250V1.0.0B02",
-		FailsLeft: 5, LockFor: 300 * time.Second, USBMode: "rndis", AutoUpdate: "1",
+		FailsLeft: 5, LockFor: 300 * time.Second, USBMode: "user", NormalMode: "user", AutoUpdate: "1",
 		RebootDelay: 50 * time.Millisecond, SessionTTL: 300 * time.Second, DataCable: true,
 		Files: map[string][]byte{"/etc/rc.local": []byte("# stock\nexit 0\n")}, Hook: "absent", BP: BPNone,
 	}
@@ -131,7 +134,7 @@ func drop(rw http.ResponseWriter) {
 
 func (w *World) serveStock(rw http.ResponseWriter, r *http.Request) {
 	w.Lock()
-	down := w.Unreachable
+	down := w.Unreachable || w.NetworkDown
 	w.Unlock()
 	if down {
 		drop(rw)
@@ -256,7 +259,8 @@ func (w *World) ubus(sid, obj, method string, args map[string]any) map[string]an
 		if w.NoUSBCall {
 			return rpcErr(-32000)
 		}
-		return ok(map[string]any{"mode": w.USBMode})
+		// The real B02 shape (the owner's router).
+		return ok(map[string]any{"mode": w.USBMode, "typec_cc": "cc1", "connect": 1, "usb2rj45": 0})
 	case "zwrt_bsp.usb set":
 		if w.NoUSBCall {
 			return rpcErr(-32000)
@@ -265,10 +269,11 @@ func (w *World) ubus(sid, obj, method string, args map[string]any) map[string]an
 			return status(3)
 		}
 		mode, _ := args["mode"].(string)
-		if mode != "debug" && mode != "rndis" {
+		if mode != "debug" && mode != "user" && mode != "rndis" {
 			return status(2)
 		}
 		w.USBMode = mode
+		w.USBSets = append(w.USBSets, mode)
 		return ok(map[string]any{"result": "success"})
 	}
 	return status(3)
@@ -339,7 +344,7 @@ func (w *World) reboot() {
 	w.Lock()
 	w.Rebooted++
 	w.Unreachable = true
-	w.USBMode = "rndis"
+	w.USBMode = w.NormalMode
 	w.adbUp = false
 	w.sessions = map[string]time.Time{}
 	delay := w.RebootDelay

@@ -359,6 +359,12 @@ func (c *Client) usbCall(ctx context.Context, method string, args map[string]any
 		return ErrSessionExpired
 	}
 	_, err := c.call(ctx, Call{Object: "zwrt_bsp.usb", Method: method, Args: args})
+	return usbError(err)
+}
+
+// usbError maps a zwrt_bsp.usb failure: a missing object or method is
+// ErrNotOffered, a refused session ErrSessionExpired.
+func usbError(err error) error {
 	var se *StatusError
 	if errors.As(err, &se) {
 		switch {
@@ -372,14 +378,28 @@ func (c *Client) usbCall(ctx context.Context, method string, args map[string]any
 	return err
 }
 
-// USBModes reads the USB port's modes (read only). ErrNotOffered means the
-// firmware has no USB debugging call at all.
-func (c *Client) USBModes(ctx context.Context) error {
-	return c.usbCall(ctx, "list", nil)
+// NormalUSBMode is the mode B02 boots in and returns to after a reboot
+// (`zwrt_bsp.usb list` on the owner's router: {"mode": "user", "typec_cc":
+// "cc1", "connect": 1, "usb2rj45": 0}). Setup restores what list reported;
+// this is the fallback when the reply had no mode.
+const NormalUSBMode = "user"
+
+// USBMode reads the USB port's current mode (read only), e.g. "user". It is
+// "" when the reply names none. ErrNotOffered means the firmware has no USB
+// debugging call at all.
+func (c *Client) USBMode(ctx context.Context) (string, error) {
+	if !c.SignedIn() {
+		return "", ErrSessionExpired
+	}
+	p, err := c.call(ctx, Call{Object: "zwrt_bsp.usb", Method: "list"})
+	if err := usbError(err); err != nil {
+		return "", err
+	}
+	return str(p["mode"]), nil
 }
 
-// SetUSBMode switches the USB port: "debug" turns on USB debugging (ADB),
-// "rndis" is the normal mode the router boots in.
+// SetUSBMode switches the USB port: "debug" turns on USB debugging (ADB);
+// putting it back uses the mode USBMode read before ("user" on B02).
 func (c *Client) SetUSBMode(ctx context.Context, mode string) error {
 	return c.usbCall(ctx, "set", map[string]any{"mode": mode})
 }

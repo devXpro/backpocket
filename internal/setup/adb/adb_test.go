@@ -140,7 +140,7 @@ func TestShellAndPush(t *testing.T) {
 		t.Fatalf("test: %+v %v", res, err)
 	}
 	w.Lock()
-	w.USBMode = "rndis"
+	w.USBMode = "user"
 	w.Unlock()
 	if _, err := tool.Shell(ctx, fakeworld.Serial, "cat /tmp/x"); !errors.Is(err, adb.ErrLost) {
 		t.Fatalf("gone: %v", err)

@@ -17,9 +17,11 @@ the router's own features: the admin login, the stock USB debugging (ADB) call, 
 3. **Password:** asked in the page, kept only in memory for one operation, never logged or written. One stock login
    per submit (`zwrt_web web_login`, `auth.StockHash`), never retried on its own. The page shows the attempts left and
    the lock countdown the router reports; while locked no password is sent.
-4. **USB debugging offered?** `zwrt_bsp.usb list` (read only). A missing object or method, or a `set` that answers
-   status 3, ends with "Your firmware doesn't offer USB debugging, and Backpocket installs only through the router's
-   own features." No workarounds.
+4. **USB debugging offered?** `zwrt_bsp.usb list` (read only). Its reply also names the port's current mode, which
+   Setup remembers: B02's normal mode is `"user"` (the owner's router: `{"mode": "user", "typec_cc": "cc1",
+   "connect": 1, "usb2rj45": 0}`, and `"user"` again after a reboot). A missing object or method, or a `set` that
+   answers status 3, ends with "Your firmware doesn't offer USB debugging, and Backpocket installs only through the
+   router's own features." No workarounds.
 5. **adb:** Google's platform-tools, downloaded at start-up (before the USB port changes mode) into
    `<user cache>/Backpocket Setup/`, checked against a pinned sha256, reused next time. Linux on ARM has no official
    build: Setup uses the system's `adb` or explains how to install it.
@@ -48,10 +50,11 @@ installed version, folder listings, and the logs and launcher files of `/data/ba
 (`*.log`, `*.reason`, `DISABLE`, `STOP`, `failed-boots`, `pending-update`, `rolled-back`, `stopped`, `channel`,
 `auto-install`, `update.json`), with passwords, tokens, keys, salts, long hex strings and the VPN endpoint removed.
 Profiles, sessions and state never go in. It changes nothing on the router but the USB mode, which it puts back.
-
 Every way out before the restart (cancel, a problem, an error) removes `/tmp/backpocket-setup` and puts the USB
-port back with `zwrt_bsp.usb set {"mode":"rndis"}` (over the network, or over adb if the network is gone), then ends
-the admin session.
+port back into exactly the mode `list` reported before the switch (`"user"` on B02; `"user"` when the reply named
+none), with `zwrt_bsp.usb set`: over the network, or over adb if the network is gone. Setup never sends `"rndis"`
+unless `list` reported it: macOS has no RNDIS driver, so a Mac would lose its USB network until a reboot. Then it
+ends the admin session.
 
 ### What Setup changes on the router, and nothing else
 

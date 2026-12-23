@@ -65,8 +65,8 @@ func TestLoginAndUSB(t *testing.T) {
 	if err := c.Login(ctx, "admin-pass"); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.USBModes(ctx); err != nil {
-		t.Fatal(err)
+	if mode, err := c.USBMode(ctx); err != nil || mode != "user" {
+		t.Fatalf("list: %q %v", mode, err)
 	}
 	if err := c.SetUSBMode(ctx, "debug"); err != nil {
 		t.Fatal(err)
@@ -75,7 +75,7 @@ func TestLoginAndUSB(t *testing.T) {
 		t.Fatalf("usb mode %q", w.USBMode)
 	}
 	w.ExpireSessions()
-	if err := c.SetUSBMode(ctx, "rndis"); !errors.Is(err, stock.ErrSessionExpired) {
+	if err := c.SetUSBMode(ctx, "user"); !errors.Is(err, stock.ErrSessionExpired) {
 		t.Fatalf("after expiry: %v", err)
 	}
 	if err := c.Login(ctx, "admin-pass"); err != nil {
@@ -154,13 +154,13 @@ func TestNoUSBCall(t *testing.T) {
 			if err := c.Login(ctx, "admin-pass"); err != nil {
 				t.Fatal(err)
 			}
-			if err := c.USBModes(ctx); (err == nil) != tc.list {
+			if _, err := c.USBMode(ctx); (err == nil) != tc.list {
 				t.Fatalf("list: %v", err)
 			}
 			if err := c.SetUSBMode(ctx, "debug"); !errors.Is(err, stock.ErrNotOffered) {
 				t.Fatalf("set: %v", err)
 			}
-			if w.USBMode != "rndis" {
+			if w.USBMode != "user" {
 				t.Fatal("mode changed")
 			}
 		})

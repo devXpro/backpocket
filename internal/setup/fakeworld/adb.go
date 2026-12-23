@@ -295,8 +295,9 @@ func (w *World) ubusShell(words []string) (string, int, func()) {
 		w.AutoUpdate = mode
 		return jsonOut(map[string]any{"result": "success"}), 0, nil
 	case "zwrt_bsp.usb set":
-		if args["mode"] == "rndis" {
-			w.USBMode = "rndis"
+		if mode, _ := args["mode"].(string); mode == "user" || mode == "rndis" {
+			w.USBMode = mode
+			w.USBSets = append(w.USBSets, mode)
 			return jsonOut(map[string]any{"result": "success"}), 0, nil
 		}
 	}

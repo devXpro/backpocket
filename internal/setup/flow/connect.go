@@ -2,6 +2,7 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -19,7 +20,8 @@ type session struct {
 	password string // only in memory, only for this operation
 	tool     adb.Tool
 	serial   string
-	debugOn  bool // we switched the USB port to debugging and nothing reset it yet
+	debugOn  bool   // we switched the USB port to debugging and nothing reset it yet
+	usbMode  string // the mode list reported before the switch: what restoreUSB puts back
 }
 
 // connect walks the user from the password to a router that answers over
@@ -38,12 +40,17 @@ func (e *Engine) connect(ctx context.Context, op string, r *Router, t Target) (*
 	if err := s.signIn(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.stock.USBModes(ctx); err != nil {
+	mode, err := s.stock.USBMode(ctx)
+	if err != nil {
 		if errors.Is(err, stock.ErrNotOffered) {
 			return nil, s.notOffered(ctx)
 		}
 		return nil, fail("err.router_api", err)
 	}
+	if mode == "" {
+		mode = stock.NormalUSBMode // the reply named no mode: B02's boot mode
+	}
+	s.usbMode = mode
 	tool, err := e.adbTool(ctx)
 	if err != nil {
 		return nil, err
@@ -190,19 +197,24 @@ func (s *session) setUSB(ctx context.Context, mode string) error {
 	return err
 }
 
-// restoreUSB puts the USB port back into its normal mode, the documented
-// revert of the debugging switch: over the network first, else over adb with
-// the same stock call. A reboot does the same.
+// restoreUSB puts the USB port back into the mode list reported before the
+// switch ("user" on B02): over the network first, else over adb with the
+// same stock call. A reboot does the same.
 func (s *session) restoreUSB(ctx context.Context) {
 	if !s.debugOn {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	if err := s.setUSB(ctx, "rndis"); err == nil {
+	mode := s.usbMode
+	if mode == "" {
+		mode = stock.NormalUSBMode
+	}
+	args, _ := json.Marshal(map[string]string{"mode": mode})
+	if err := s.setUSB(ctx, mode); err == nil {
 		s.debugOn = false
 	} else if s.serial != "" {
-		if _, err := s.ubus(ctx, "zwrt_bsp.usb", "set", `{"mode":"rndis"}`); err == nil || errors.Is(err, adb.ErrLost) {
+		if _, err := s.ubus(ctx, "zwrt_bsp.usb", "set", string(args)); err == nil || errors.Is(err, adb.ErrLost) {
 			s.debugOn = false
 		}
 	}

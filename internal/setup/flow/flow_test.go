@@ -147,8 +147,15 @@ func (h *harness) usbNormal() {
 	h.t.Helper()
 	h.w.Lock()
 	defer h.w.Unlock()
-	if h.w.USBMode != "rndis" {
-		h.t.Fatalf("USB left in %q", h.w.USBMode)
+	if h.w.USBMode != h.w.NormalMode {
+		h.t.Fatalf("USB left in %q, want %q", h.w.USBMode, h.w.NormalMode)
+	}
+	// Only the mode list reported ever goes back: never "rndis" on a router
+	// that booted in "user" (macOS has no RNDIS driver).
+	for _, m := range h.w.USBSets {
+		if m != "debug" && m != h.w.NormalMode {
+			h.t.Fatalf("set the USB port to %q; it was %q", m, h.w.NormalMode)
+		}
 	}
 }
 
@@ -558,5 +565,56 @@ func TestUpdateWithLeftoverHomenet(t *testing.T) {
 		if strings.HasSuffix(p, ".new") {
 			t.Fatalf("temporary file left: %s", p)
 		}
+	}
+}
+
+// B02 boots with its USB port in "user". Cancelling puts back exactly that,
+// over the network.
+func TestCancelRestoresUserMode(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) { w.DataCable = false })
+	h.connect("install")
+	h.answer(h.expect("no-device"), "cancel")
+	h.expect("home")
+	h.usbNormal()
+	h.w.Lock()
+	defer h.w.Unlock()
+	if !slices.Equal(h.w.USBSets, []string{"debug", "user"}) {
+		t.Fatalf("USB sets %v, want debug then user", h.w.USBSets)
+	}
+}
+
+// A port that was in another mode before Setup ("rndis" here) goes back to
+// that mode, as list reported it, after a stop with adb connected.
+func TestRestoresTheModeListReported(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) {
+		w.USBMode, w.NormalMode = "rndis", "rndis"
+		w.Problems = []string{"low_space"}
+	})
+	h.connect("install")
+	h.answer(h.expect("problems"), "home")
+	h.expect("home")
+	h.usbNormal()
+	h.w.Lock()
+	defer h.w.Unlock()
+	if !slices.Equal(h.w.USBSets, []string{"debug", "rndis"}) {
+		t.Fatalf("USB sets %v, want debug then rndis", h.w.USBSets)
+	}
+}
+
+// Without the network (the computer's link was the USB cable), the mode goes
+// back over adb with the same stock call.
+func TestRestoresOverADBWhenTheNetworkIsGone(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) { w.Problems = []string{"low_space"} })
+	h.connect("install")
+	p := h.expect("problems")
+	h.w.Lock()
+	h.w.NetworkDown = true // the stock web is out of reach; adb still answers
+	h.w.Unlock()
+	h.answer(p, "home")
+	h.expect("no-router") // back at the start, the router is out of reach over the network
+	h.w.Lock()
+	defer h.w.Unlock()
+	if h.w.USBMode != "user" || !slices.Equal(h.w.USBSets, []string{"debug", "user"}) {
+		t.Fatalf("mode %q, sets %v", h.w.USBMode, h.w.USBSets)
 	}
 }
