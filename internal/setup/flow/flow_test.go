@@ -666,3 +666,87 @@ func TestUnusualRCLocalKeepsAnExistingInstall(t *testing.T) {
 	h.usbNormal()
 	h.noStagedFiles()
 }
+
+func hookCalls(w *fakeworld.World) []string {
+	w.Lock()
+	defer w.Unlock()
+	return append([]string(nil), w.HookCalls...)
+}
+
+// New files (install, update by cable, migrate) get "hook install --fresh",
+// which also clears the update leftovers.
+func TestFreshHookAfterNewFiles(t *testing.T) {
+	for _, tc := range []struct {
+		name, action string
+		setup        func(*fakeworld.World)
+	}{
+		{"install", "install", nil},
+		{"update by cable", "update", func(w *fakeworld.World) {
+			w.InstallCurrent("0.0.0-alpha", true)
+			w.Files["/data/backpocket/backpocket.prev"] = []byte("old")
+			w.Files["/data/backpocket/pending-update"] = []byte("1.0.1")
+		}},
+		{"migrate", "update", func(w *fakeworld.World) { w.InstallLegacy() }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, tc.setup)
+			h.connect(tc.action)
+			h.answer(h.expect("ready"), "install", withOption("autoUpdatesOff", true))
+			h.expect("done")
+			if got := hookCalls(h.w); !slices.Equal(got, []string{"hook install --fresh"}) {
+				t.Fatalf("hook calls %v", got)
+			}
+			for _, name := range []string{"backpocket.prev", "pending-update"} {
+				if _, ok := h.file("/data/backpocket/" + name); ok {
+					t.Fatalf("%s left after new files", name)
+				}
+			}
+		})
+	}
+}
+
+// A repair places no files: plain "hook install", so an unfinished update's
+// safety net (.prev, pending-update) survives, while the boot guard lifts.
+func TestRepairKeepsUpdateSafetyNet(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) {
+		w.InstallCurrent("0.0.0-dev", false)
+		w.Files["/data/backpocket/backpocket.prev"] = []byte("previous build")
+		w.Files["/data/backpocket/pending-update"] = []byte("0.0.0-dev")
+		w.Files["/data/backpocket/DISABLE"] = []byte("failed-boots=3")
+	})
+	h.connect("repair")
+	h.answer(h.expect("ready"), "install", withOption("autoUpdatesOff", true))
+	h.expect("done")
+	if got := hookCalls(h.w); !slices.Equal(got, []string{"hook install"}) {
+		t.Fatalf("hook calls %v", got)
+	}
+	for _, name := range []string{"backpocket.prev", "pending-update"} {
+		if _, ok := h.file("/data/backpocket/" + name); !ok {
+			t.Fatalf("repair removed %s", name)
+		}
+	}
+	if _, ok := h.file("/data/backpocket/DISABLE"); ok {
+		t.Fatal("the boot guard wasn't lifted")
+	}
+}
+
+// uninstall on an unusual rc.local leaves the line (hook_left): the removed
+// screen says so.
+func TestUninstallReportsHookLeft(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) {
+		w.InstallCurrent("0.0.0-dev", true)
+		w.UnusualRC = true
+	})
+	h.answer(h.expect("home"), "remove")
+	h.answer(h.expect("remove-confirm"), "continue")
+	h.answer(h.expect("password"), "submit", withPassword(password))
+	h.answer(h.expect("cable"), "continue")
+	removed := h.expect("removed")
+	if removed.Data["hookLeft"] != true {
+		t.Fatalf("removed %v", removed.Data)
+	}
+	if _, ok := h.file("/data/backpocket/backpocket"); ok {
+		t.Fatal("folder still there")
+	}
+	h.usbNormal()
+}

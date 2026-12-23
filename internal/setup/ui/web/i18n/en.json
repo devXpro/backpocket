@@ -206,6 +206,7 @@
   "removed.title": "Backpocket is removed",
   "removed.body": "Your router runs stock again.",
   "removed.updates": "If Setup turned off the router's automatic firmware updates, you can turn them back on in the router's page.",
+  "removed.hook_left": "The router's startup file isn't shaped like the stock one, so its Backpocket line was left in place. It does nothing now that Backpocket's folder is gone.",
 
   "collecting.title": "Collecting diagnostics",
   "step.collect": "Reading logs and checks",

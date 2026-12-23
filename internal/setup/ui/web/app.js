@@ -358,9 +358,10 @@
 
     removing: (s) => ({ head: hero('trash', 'info', T('removing.title'), T('working.body'), true), body: stepsList(s.steps) }),
 
-    removed: () => ({
+    removed: (s) => ({
       head: hero('checkCircle', 'ok', T('removed.title'), T('removed.body')),
-      body: `<p class="center muted small">${T('removed.updates')}</p><p class="center muted small">${T('done.cable')}</p>`,
+      body: (s.data && s.data.hookLeft ? callout('info', 'info', T('removed.hook_left')) : '') +
+        `<p class="center muted small">${T('removed.updates')}</p><p class="center muted small">${T('done.cable')}</p>`,
       actions: btn('home', T('btn.home'), 'secondary'),
     }),
 

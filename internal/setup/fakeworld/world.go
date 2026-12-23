@@ -66,7 +66,8 @@ type World struct {
 	Files     map[string][]byte
 	Hook      string // "installed", "legacy" or "absent"
 	Problems  []string
-	UnusualRC bool // rc.local isn't shaped like the stock file: hook install and remove refuse (rclocal_unusual)
+	UnusualRC bool     // rc.local isn't shaped like the stock file: hook install and remove refuse (rclocal_unusual)
+	HookCalls []string // every "hook install" invocation, with its flags
 	Conflicts []string
 
 	// Backpocket on :9191 when the stock web is up.

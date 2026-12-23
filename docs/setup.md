@@ -37,8 +37,11 @@ the router's own features: the admin login, the stock USB debugging (ADB) call, 
    (`migrate` would refuse with `backpocket_running`; `hook install` still drops the old hook line).
 9. **Install:** `mkdir -p /data/backpocket`; each file goes `mv /tmp/... /data/backpocket/<name>.new` (a copy:
    different filesystems), then `mv <name>.new <name>` (a rename that never touches a running binary or launcher);
-   `backpocket migrate` when planned; `backpocket hook install` (it also clears `DISABLE`, `STOP`, `failed-boots` and
-   the update leftovers, which lifts the boot guard); when ticked (default) and on, Automatic Updates off with the
+   `backpocket migrate` when planned; then the hook. After new files or a migrate it is `backpocket hook install
+   --fresh`, which clears `DISABLE`, `STOP`, `failed-boots` and the update leftovers (`.prev` files,
+   `pending-update`, `pending-fails`, `rolled-back`). A repair (no new files) runs plain `backpocket hook install`,
+   which clears only `DISABLE`, `STOP` and `failed-boots`, so an unfinished update's safety net survives. Either
+   way the boot guard lifts. When ticked (default) and on, Automatic Updates go off with the
    stock call `ubus call zwrt_zte_dm set_update_mode '{"dm_update_mode":"0"}'` and a read-back;
    `rm -rf /tmp/backpocket-setup`. If `hook install` refuses with `rclocal_unusual` (rc.local isn't shaped like the
    stock file, and the core changed nothing), the install stops like on a `selfcheck` problem: on a router that had
@@ -50,7 +53,10 @@ the router's own features: the admin login, the stock USB debugging (ADB) call, 
     `:9191` with the same password and check that `/api/v1/system` reports the version just installed.
 
 **Remove** runs the payload's `backpocket uninstall` from `/tmp`, restarts the router, and checks that nothing
-answers on `:9191` for 90 s. **Collect diagnostics** saves a zip in Downloads: `selfcheck`, `hook status`, the
+answers on `:9191` for 90 s. When the answer has `"hook_left": true` (an unusual rc.local kept its line), the last
+screen says so plainly: the line does nothing once the folder is gone.
+
+**Collect diagnostics** saves a zip in Downloads: `selfcheck`, `hook status`, the
 installed version, folder listings, and the logs and launcher files of `/data/backpocket` and `/data/homenet`
 (`*.log`, `*.reason`, `DISABLE`, `STOP`, `failed-boots`, `pending-update`, `rolled-back`, `stopped`, `channel`,
 `auto-install`, `update.json`), with passwords, tokens, keys, salts, long hex strings and the VPN endpoint removed.
@@ -79,9 +85,9 @@ From `docs/router-cli.md` (CORE-BRIEF task 5), as `adb shell` commands. Setup ap
 | `backpocket selftest` | exit 0 (any other code: does not run here) |
 | `backpocket selfcheck` | `problems`, `conflicts` (codes: the page names the known ones, shows others as they are), `installs.homenet.present`, `installs.backpocket.running`; all of it goes into diagnostics |
 | `backpocket version` | `version` |
-| `backpocket hook install` / `status` | `hook` = `installed` |
+| `backpocket hook install [--fresh]` / `status` | `hook` = `installed`; error code `rclocal_unusual` |
 | `backpocket migrate` | exit 0 |
-| `backpocket uninstall` | exit 0, `removed` |
+| `backpocket uninstall` | exit 0, `removed`, `hook_left` |
 
 Errors: exit 1 (2 for usage) with `{"error": "<code>", "message": "..."}`, shown in the error's details. Setup reads the
 one JSON line from the first `{`.

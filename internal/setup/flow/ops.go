@@ -190,7 +190,14 @@ func (e *Engine) install(ctx context.Context, kind string, r *Router, t Target) 
 		Hook string `json:"hook"`
 	}
 	if err := st.run("hook", func() error {
-		if err := s.bp(ctx, bin, "hook install", &h); err != nil {
+		// New files just placed (or settings just migrated): --fresh also
+		// clears the update leftovers. A repair keeps them, so an unfinished
+		// update's safety net survives.
+		cmd := "hook install"
+		if copyFiles || legacy {
+			cmd = "hook install --fresh"
+		}
+		if err := s.bp(ctx, bin, cmd, &h); err != nil {
 			return err
 		}
 		if h.Hook != "installed" {
@@ -342,7 +349,8 @@ func (e *Engine) remove(ctx context.Context, r *Router, t Target) error {
 	}
 	st := e.newSteps("removing", nil, "uninstall", "restart", "online", "gone")
 	var out struct {
-		Removed []string `json:"removed"`
+		Removed  []string `json:"removed"`
+		HookLeft bool     `json:"hook_left"`
 	}
 	if err := st.run("uninstall", func() error { return s.bp(ctx, stageBin, "uninstall", &out) }); err != nil {
 		return fail("err.uninstall", err)
@@ -372,7 +380,7 @@ func (e *Engine) remove(ctx context.Context, r *Router, t Target) error {
 	}); err != nil {
 		return fail("err.still_there", err)
 	}
-	_, err = e.ask(ctx, screen{Name: "removed", Data: map[string]any{"removed": out.Removed}}, "home")
+	_, err = e.ask(ctx, screen{Name: "removed", Data: map[string]any{"removed": out.Removed, "hookLeft": out.HookLeft}}, "home")
 	if err != nil {
 		return err
 	}

@@ -338,7 +338,8 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 		}), 0, nil
 	case "hook status":
 		return jsonOut(map[string]any{"hook": hookState(w.Hook), "changed": false}), 0, nil
-	case "hook install":
+	case "hook install", "hook install --fresh":
+		w.HookCalls = append(w.HookCalls, strings.Join(args, " "))
 		if w.UnusualRC {
 			return fail("rclocal_unusual", "/etc/rc.local is not shaped like the stock file")
 		}
@@ -348,8 +349,13 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 		changed := w.Hook != "installed"
 		w.Hook = "installed"
 		w.Files["/data/backpocket/rc.local.bak"] = w.Files["/etc/rc.local"]
-		// Installing the hook lifts the boot guard and a stop.
-		for _, name := range []string{"DISABLE", "STOP", "failed-boots"} {
+		// Installing the hook lifts the boot guard and a stop; --fresh (new
+		// files were just placed) also clears the update leftovers.
+		drop := []string{"DISABLE", "STOP", "failed-boots"}
+		if len(args) == 3 {
+			drop = append(drop, "backpocket.prev", "start.sh.prev", "pending-update", "pending-fails", "rolled-back")
+		}
+		for _, name := range drop {
 			if _, ok := w.Files["/data/backpocket/"+name]; ok {
 				delete(w.Files, "/data/backpocket/"+name)
 				changed = true
@@ -393,11 +399,15 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 				removed = append(removed, dir)
 			}
 		}
-		if w.Hook != "absent" {
-			removed = append(removed, "rc.local hook")
+		out := map[string]any{"removed": removed}
+		switch {
+		case w.Hook != "absent" && w.UnusualRC:
+			out["hook_left"] = true // an unusual rc.local keeps its line; harmless without the folder
+		case w.Hook != "absent":
+			out["removed"] = append([]string{"hook"}, removed...)
 			w.Hook = "absent"
 		}
-		return jsonOut(map[string]any{"removed": removed}), 0, nil
+		return jsonOut(out), 0, nil
 	}
 	return jsonOut(map[string]string{"error": "usage", "message": "unknown command"}), 2, nil
 }
