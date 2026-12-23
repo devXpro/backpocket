@@ -66,6 +66,7 @@ type Daemon struct {
 	Sessions    *auth.Sessions   // browser sessions
 	Clients     *clients.Tracker // per-device traffic; nil answers 404 on /api/v1/clients
 	Shaper      *shaper.Shaper   // per-device speed limits; may be nil with Clients
+	System      *System          // version, updates, uninstall; nil answers 404 on /api/v1/system
 
 	tunnelOn atomic.Bool // mirrors enabled for TunnelOn, without d.mu
 
@@ -362,20 +363,7 @@ func (d *Daemon) Handler(hosts ...string) http.Handler {
 			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 			return
 		}
-		err := d.Verifier.Verify(req.Password)
-		var locked auth.ErrLocked
-		switch {
-		case errors.As(err, &locked):
-			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "locked", "code": "locked", "retry_after_s": locked.Seconds})
-			return
-		case errors.Is(err, auth.ErrWrongPassword):
-			d.Log.Printf("login: wrong password from %s", r.RemoteAddr)
-			time.Sleep(time.Second)
-			writeError(w, http.StatusUnauthorized, "wrong_password", "wrong password")
-			return
-		case err != nil:
-			d.Log.Printf("login: %v", err)
-			writeError(w, http.StatusBadGateway, "login_check_failed", "router login check failed")
+		if !d.checkPassword(w, r, req.Password, "login") {
 			return
 		}
 		token, err := d.Sessions.New()
@@ -448,6 +436,11 @@ func (d *Daemon) Handler(hosts ...string) http.Handler {
 	mux.HandleFunc("GET /api/v1/clients", d.listClients)
 	mux.HandleFunc("POST /api/v1/clients/reset", d.resetClient)
 	mux.HandleFunc("POST /api/v1/clients/limit", d.limitClient)
+	mux.HandleFunc("GET /api/v1/system", d.getSystem)
+	mux.HandleFunc("POST /api/v1/system/update/check", d.checkUpdate)
+	mux.HandleFunc("POST /api/v1/system/update/install", d.installUpdate)
+	mux.HandleFunc("PUT /api/v1/system/settings", d.putSettings)
+	mux.HandleFunc("POST /api/v1/system/uninstall", d.uninstall)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	})

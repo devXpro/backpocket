@@ -131,6 +131,7 @@ type req struct {
 	ctype        string
 	noCookie     bool
 	noCSRF       bool
+	header       string // the CSRF header's name; "" is X-Backpocket
 	host         string
 }
 
@@ -144,7 +145,11 @@ func (e *env) do(q req) *httptest.ResponseRecorder {
 		r.Header.Set("Content-Type", q.ctype)
 	}
 	if !q.noCSRF {
-		r.Header.Set("X-Backpocket", "1")
+		name := q.header
+		if name == "" {
+			name = "X-Backpocket"
+		}
+		r.Header.Set(name, "1")
 	}
 	if !q.noCookie {
 		r.AddCookie(e.cookie)
