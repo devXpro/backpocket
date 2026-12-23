@@ -143,8 +143,17 @@ func TestClientsLimit(t *testing.T) {
 			t.Errorf("range: %s", rec.Body)
 		}
 	}
-	// The requester's own device (192.0.2.1 is other in the ARP table): refused, any case.
-	wantError(t, e.json(http.MethodPost, "/api/v1/clients/limit", map[string]any{"mac": strings.ToLower(other), "down_kbps": 1000, "up_kbps": 0}), http.StatusConflict, "own_device")
+	// The requester's own device (192.0.2.1 is other in the ARP table): limits from 500 kbit/s each way only.
+	for _, l := range [][2]int{{499, 0}, {0, 256}, {5000, 100}} {
+		rec := e.json(http.MethodPost, "/api/v1/clients/limit", map[string]any{"mac": strings.ToLower(other), "down_kbps": l[0], "up_kbps": l[1]})
+		wantError(t, rec, http.StatusBadRequest, "limit_out_of_range")
+		if !strings.Contains(rec.Body.String(), `"min_kbps":500`) {
+			t.Errorf("own device %v: %s", l, rec.Body)
+		}
+	}
+	if rec := e.json(http.MethodPost, "/api/v1/clients/limit", map[string]any{"mac": other, "down_kbps": 500, "up_kbps": 0}); rec.Code != http.StatusOK {
+		t.Fatalf("own device at 500: %d %s", rec.Code, rec.Body)
+	}
 	// Removing a limit from it is allowed.
 	if rec := e.json(http.MethodPost, "/api/v1/clients/limit", map[string]any{"mac": other, "down_kbps": 0, "up_kbps": 0}); rec.Code != http.StatusOK {
 		t.Fatalf("removing on the own device: %d %s", rec.Code, rec.Body)

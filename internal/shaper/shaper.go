@@ -35,6 +35,8 @@ import (
 const (
 	MinKbps = 100
 	MaxKbps = 1_000_000
+	// OwnMinKbps is the floor for the device that sets the limit (the app's iPhone, the page's browser).
+	OwnMinKbps = 500
 )
 
 // Timings.

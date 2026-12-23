@@ -296,8 +296,8 @@ second (the call does not wait for them or for the 30 s internet check: read `li
 |---|---|
 | `200` | the Client, with its new `limit` (absent when removed) |
 | `400 bad_request` | not JSON, a bad MAC, a missing or non-integer `down_kbps` / `up_kbps` |
-| `400 limit_out_of_range` | a direction outside 100 … 1 000 000 kbit/s (and not 0): `{"error", "code", "min_kbps": 100, "max_kbps": 1000000}` |
-| `409 own_device` | a limit (not a removal) on the device sending the request (its IP → MAC through the router's ARP and IPv6 neighbour tables) |
+| `400 limit_out_of_range` | a direction outside 100 … 1 000 000 kbit/s (and not 0): `{"error", "code", "min_kbps": 100, "max_kbps": 1000000}`; on the device sending the request (its IP → MAC through the router's ARP and IPv6 neighbour tables) the floor is 500: `"min_kbps": 500` |
+| `409 own_device` | only from builds before 2026-12-23 evening, which refused any limit on the requester's own device |
 | `500 internal` | the file could not be written; nothing changed |
 
 How limits work on the router: download with an htb root on each Wi-Fi interface (a class per limited device, a u32
@@ -345,7 +345,7 @@ mark are fine.
 | `no_profile` | 409 | tunnel | switching on while no profile is active |
 | `bad_request` | 400 | create, rename, tunnel, clients | malformed request: not JSON, a wrong `Content-Type`, two sources in one form, a bad MAC or a missing limit field |
 | `limit_out_of_range` | 400 | clients/limit | a limit outside 100 … 1 000 000 kbit/s; the body adds `min_kbps` and `max_kbps` |
-| `own_device` | 409 | clients/limit | the requester's own device cannot be limited |
+| `own_device` | 409 | clients/limit | older builds only: the requester's own device could not be limited (now it can, from 500 kbit/s) |
 | `login_required` | 401 | every endpoint with a session | no or expired session |
 | `missing_header` | 403 | every state change | no `X-Homenet: 1` |
 | `unknown_host` | 421 | everything | wrong `Host` header |
@@ -384,7 +384,7 @@ mark are fine.
 
 11. **`POST /api/v1/clients/limit` requires both `down_kbps` and `up_kbps`**: a missing one is `bad_request`, so a
     client bug cannot remove a limit by leaving a field out.
-12. **`own_device` applies to setting a limit only**; removing one (both 0) from the requester's device is allowed.
+12. **The requester's own device can be limited from 500 kbit/s each way** (the owner's choice, 2026-12-23): lower gets `limit_out_of_range` with `"min_kbps": 500`. Earlier builds answered `409 own_device` to any limit on it; removing one was always allowed.
 13. **`POST /api/v1/clients/reset` answers `404` only without any record.** A MAC that has only a saved limit (never
     seen) resets fine (its counters are zero anyway).
 14. **Which clients are listed**: online now, seen since the start of the monthly period, or with a saved limit.

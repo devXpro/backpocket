@@ -187,6 +187,9 @@ const messages = {
 async function failure(r) {
   let v = {};
   try { v = await r.json(); } catch (e) {}
+  if (v.code === "limit_out_of_range" && v.min_kbps) {
+    return "This speed limit is too low for this device: at least " + kbps(v.min_kbps) + ".";
+  }
   return messages[v.code] || v.error || ("Request failed (" + r.status + ")");
 }
 

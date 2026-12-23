@@ -97,9 +97,14 @@ func (d *Daemon) limitClient(w http.ResponseWriter, r *http.Request) {
 			"min_kbps": shaper.MinKbps, "max_kbps": shaper.MaxKbps})
 		return
 	}
+	// The requester's own device may be limited (the owner's choice, 2026-12-23), but never so low that the app
+	// or this page on it stops working: at least shaper.OwnMinKbps each limited way.
 	if l != (clients.Limit{}) {
-		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && d.Clients.MACOf(host) == mac {
-			writeError(w, http.StatusConflict, "own_device", "the device you are using cannot be limited from here")
+		ownOK := func(k int) bool { return k == 0 || k >= shaper.OwnMinKbps }
+		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil && d.Clients.MACOf(host) == mac &&
+			(!ownOK(l.DownKbps) || !ownOK(l.UpKbps)) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "limit out of range for the device you are using",
+				"code": "limit_out_of_range", "min_kbps": shaper.OwnMinKbps, "max_kbps": shaper.MaxKbps})
 			return
 		}
 	}
