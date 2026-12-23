@@ -575,6 +575,23 @@ func hex(b ...byte) string {
 
 func rate(kbps int) string { return strconv.Itoa(kbps) + "kbit" }
 
+// classCmds is one htb class at a fixed rate with its own leaf queue. Measured
+// on the router (2026-12-23) with tc's defaults: a 5 Mbit/s class gave 3.3 and a
+// 2 Mbit/s one 1.4, because the burst was 1600 bytes and the leaf queue took the
+// device's txqueuelen (3000 packets on Wi-Fi, seconds of delay at a few Mbit/s;
+// 32 on an ifb, drops). So: a burst of 10 ms at the rate (at least 15 KB, so the
+// Wi-Fi driver can still aggregate) and a pfifo of about 100 ms (at least 30
+// packets of 1500 bytes).
+func classCmds(dev string, major, minor, kbps int) [][]string {
+	burst := strconv.Itoa(max(15000, kbps*10/8)) + "b"
+	return [][]string{
+		{"tc", "class", "add", "dev", dev, "parent", strconv.Itoa(major) + ":", "classid", classid(major, minor),
+			"htb", "rate", rate(kbps), "ceil", rate(kbps), "burst", burst, "cburst", burst},
+		{"tc", "qdisc", "add", "dev", dev, "parent", classid(major, minor), "handle", fmt.Sprintf("%x:", 0x100+minor),
+			"pfifo", "limit", strconv.Itoa(max(30, kbps/120))},
+	}
+}
+
 // Commands returns the commands that build the plan from scratch on the given
 // interfaces, using ifb for upload (empty when there is none).
 func (p plan) commands(wifi []string, ifb string) [][]string {
@@ -583,7 +600,7 @@ func (p plan) commands(wifi []string, ifb string) [][]string {
 	if len(p.up) > 0 {
 		add("tc", "qdisc", "replace", "dev", ifb, "root", "handle", "2:", "htb")
 		for _, r := range p.up {
-			add("tc", "class", "add", "dev", ifb, "parent", "2:", "classid", classid(2, r.minor), "htb", "rate", rate(r.kbps), "ceil", rate(r.kbps))
+			cmds = append(cmds, classCmds(ifb, 2, r.minor, r.kbps)...)
 		}
 		add("ip", "link", "set", "dev", ifb, "up")
 	}
@@ -591,7 +608,7 @@ func (p plan) commands(wifi []string, ifb string) [][]string {
 		if len(p.down) > 0 {
 			add("tc", "qdisc", "replace", "dev", n, "root", "handle", "1:", "htb")
 			for _, r := range p.down {
-				add("tc", "class", "add", "dev", n, "parent", "1:", "classid", classid(1, r.minor), "htb", "rate", rate(r.kbps), "ceil", rate(r.kbps))
+				cmds = append(cmds, classCmds(n, 1, r.minor, r.kbps)...)
 				// Destination MAC: bytes 0-5 of the Ethernet header, 14 bytes before the network header.
 				add("tc", "filter", "add", "dev", n, "parent", "1:", "protocol", "all", "prio", "10", "u32",
 					"match", "u16", hex(r.mac[0:2]...), "0xffff", "at", "-14",
