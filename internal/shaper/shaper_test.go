@@ -400,7 +400,7 @@ func TestOwnAcceleratorSurvivesARestart(t *testing.T) {
 	e := newEnv(t)
 	e.limits[mac] = clients.Limit{DownKbps: 2000}
 	e.reconcile()
-	// homenet restarts after the owner removed the limit (say, it crashed in between).
+	// Backpocket restarts after the owner removed the limit (say, it crashed in between).
 	delete(e.limits, mac)
 	e.s = &Shaper{Runner: e.r, Log: e.s.Log, StatePath: e.s.StatePath, Limits: e.s.Limits, Ifaces: e.s.Ifaces,
 		TunnelOn: e.s.TunnelOn, Probe: e.s.Probe, Sleep: e.s.Sleep}

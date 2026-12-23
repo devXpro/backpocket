@@ -1,3 +1,5 @@
+> History: this runbook is from before the rename. Backpocket was then called homenet (binary `homenet`, folder `/data/homenet`, header `X-Homenet`), and the names and paths below are the ones of that time.
+
 # Deploying homenet with profiles
 
 How the profiles build went onto the router (2026-12-04): what ships, the deploy, the rollback and the after-deploy

@@ -67,7 +67,7 @@ func (e *env) clientList() ClientsReply {
 }
 
 func TestClientsAbsentIsNotFound(t *testing.T) {
-	e := newEnv(t) // as an older homenet: the app hides the features
+	e := newEnv(t) // as an older build: the app hides the features
 	wantError(t, e.do(req{method: http.MethodGet, path: "/api/v1/clients"}), http.StatusNotFound, "not_found")
 	wantError(t, e.json(http.MethodPost, "/api/v1/clients/limit", map[string]any{"mac": phone, "down_kbps": 1000, "up_kbps": 0}), http.StatusNotFound, "not_found")
 }

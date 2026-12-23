@@ -13,7 +13,7 @@ sections.
 
 | Part | What it does |
 |---|---|
-| VPN (`homenet`) | WireGuard full tunnel for every device on the router's Wi-Fi to a home router, with a fail-closed kill switch (IPv4 and IPv6) and DNS through the tunnel; several profiles (import from a QR photo, a file or pasted text) |
+| VPN | WireGuard full tunnel for every device on the router's Wi-Fi to a home router, with a fail-closed kill switch (IPv4 and IPv6) and DNS through the tunnel; several profiles (import from a QR photo, a file or pasted text) |
 | Devices | traffic per device from the Wi-Fi driver's own counters (today, this month, reset), live speed per device, and per-device speed limits (download and upload, from 100 kbit/s) |
 
 Why the Wi-Fi driver: on this router Qualcomm's hardware offload carries forwarded traffic past the kernel, so
@@ -24,9 +24,9 @@ More root features (for example eSIM and SIM management) will live here as furth
 
 ## How it fits on the router
 
-- One binary, `/data/homenet/homenet` (`serve` runs the API, the page, the tunnel, the counters and the limits), and a
-  launcher `/data/homenet/start.sh`, started from `/etc/rc.local`. All state lives in `/data/homenet`.
-- Off switches, files in `/data/homenet`: `DISABLE` (no autostart at the next boot), `CLIENTS_OFF` (no counting and
+- One binary, `/data/backpocket/backpocket` (`serve` runs the API, the page, the tunnel, the counters and the limits), and a
+  launcher `/data/backpocket/start.sh`, started from `/etc/rc.local`. All state lives in `/data/backpocket`.
+- Off switches, files in `/data/backpocket`: `DISABLE` (no autostart at the next boot), `CLIENTS_OFF` (no counting and
   no limits), `SHAPER_DRY_RUN` (limits are only logged).
 - The API checks the router's own admin password through the stock login and never stores it. The page and the API
   accept only the router's own address in the `Host` header and need a CSRF header for every change.
@@ -36,7 +36,7 @@ More root features (for example eSIM and SIM management) will live here as furth
 
 ## Layout
 
-- `cmd/homenet`: the binary (`plan`, `up`, `down`, `status`, `serve`). The Go module is still named `homenet`.
+- `cmd/backpocket`: the binary (`plan`, `up`, `down`, `status`, `serve`).
 - `internal/`: `wgconf`, `tunnel`, `firewall`, `profiles`, `daemon` (HTTP API and page), `auth` (stock admin login
   check), `qr`, `atomicfile`, `clients` (per-device counters), `shaper` (per-device speed limits), `fakerouter` (the
   test double of the router).
@@ -45,8 +45,8 @@ More root features (for example eSIM and SIM management) will live here as furth
 ## Docs
 
 - `API.md`: the HTTP contract that Pocket Router depends on. Changes are additive only.
-- `docs/deploy-profiles.md`: deploy, rollback and the leak checklist of the VPN profiles build.
-- `docs/deploy-clients.md`: read-only checks, dry run, deploy, checklist and rollback of the Devices build, with the
+- `docs/history/deploy-profiles.md`: deploy, rollback and the leak checklist of the VPN profiles build.
+- `docs/history/deploy-clients.md`: read-only checks, dry run, deploy, checklist and rollback of the Devices build, with the
   first deploy's results.
 
 ## Build and check
@@ -54,8 +54,8 @@ More root features (for example eSIM and SIM management) will live here as furth
 ```sh
 go test ./...
 golangci-lint run ./...
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/homenet-linux-arm64 ./cmd/homenet
+GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/backpocket-linux-arm64 ./cmd/backpocket
 ```
 
-The build is reproducible: the sha256 of each deployed binary is recorded in its `docs/deploy-*.md`, and the deployed
+The build is reproducible: the sha256 of each deployed binary is recorded in its `docs/history/deploy-*.md`, and the deployed
 sources carry a `homenet-deployed-<date>` tag.

@@ -24,7 +24,15 @@ import (
 	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
-const sessionCookie = "homenet_session"
+// Wire names. The old ones (deprecated) are still accepted, because Pocket
+// Router 1.0.6 sends them: it reads the session from the homenet_session
+// cookie in the login's Set-Cookie and sends X-Homenet on every request.
+const (
+	sessionCookie    = "backpocket_session"
+	oldSessionCookie = "homenet_session"
+	csrfHeader       = "X-Backpocket"
+	oldCSRFHeader    = "X-Homenet"
+)
 
 // Verifier checks the owner's password (auth.StockVerifier on the router).
 type Verifier interface{ Verify(password string) error }
@@ -109,7 +117,7 @@ func (d *Daemon) Load() error {
 }
 
 // importLegacy imports the single profile of older versions (-profile,
-// /data/homenet/profile.conf by default) as "Home" and makes it active. It
+// /data/backpocket/profile.conf by default) as "Home" and makes it active. It
 // runs only while the store has never been written, so a profile the owner
 // deleted does not come back. The file stays where it is, for the old binary.
 // The state is saved before the store: a crash in between repeats the import
@@ -315,8 +323,9 @@ func (d *Daemon) Status() View {
 }
 
 // Handler serves the page and the API. hosts lists the accepted Host header
-// values (DNS rebinding guard); state changes also need the X-Homenet header,
-// which a foreign web page cannot send to us without a CORS preflight.
+// values (DNS rebinding guard); state changes also need the X-Backpocket
+// header (or the old X-Homenet), which a foreign web page cannot send to us
+// without a CORS preflight.
 func (d *Daemon) Handler(hosts ...string) http.Handler {
 	allowed := map[string]bool{}
 	for _, h := range hosts {
@@ -365,18 +374,24 @@ func (d *Daemon) Handler(hosts ...string) http.Handler {
 			return
 		}
 		d.Log.Printf("login: ok from %s", r.RemoteAddr)
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
-			SameSite: http.SameSiteStrictMode, MaxAge: int(d.Sessions.TTL / time.Second)})
+		// One session under both names. The old name goes first: app 1.0.6 takes the first matching
+		// cookie of the joined Set-Cookie header.
+		for _, name := range []string{oldSessionCookie, sessionCookie} {
+			http.SetCookie(w, &http.Cookie{Name: name, Value: token, Path: "/", HttpOnly: true,
+				SameSite: http.SameSiteStrictMode, MaxAge: int(d.Sessions.TTL / time.Second)})
+		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/v1/logout", func(w http.ResponseWriter, r *http.Request) {
 		if !d.csrfOK(w, r) {
 			return
 		}
-		if c, err := r.Cookie(sessionCookie); err == nil && d.Sessions != nil {
-			d.Sessions.Drop(c.Value)
+		for _, name := range []string{oldSessionCookie, sessionCookie} {
+			if c, err := r.Cookie(name); err == nil && d.Sessions != nil {
+				d.Sessions.Drop(c.Value)
+			}
+			http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1})
 		}
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /api/v1/status", func(w http.ResponseWriter, r *http.Request) {
@@ -435,22 +450,26 @@ func (d *Daemon) Handler(hosts ...string) http.Handler {
 	})
 }
 
-// csrfOK requires the X-Homenet header on state-changing requests.
+// csrfOK requires the X-Backpocket header (or the old X-Homenet) on
+// state-changing requests.
 func (d *Daemon) csrfOK(w http.ResponseWriter, r *http.Request) bool {
-	if r.Header.Get("X-Homenet") != "1" {
-		writeError(w, http.StatusForbidden, "missing_header", "missing X-Homenet header")
+	if r.Header.Get(csrfHeader) != "1" && r.Header.Get(oldCSRFHeader) != "1" {
+		writeError(w, http.StatusForbidden, "missing_header", "missing X-Backpocket header")
 		return false
 	}
 	return true
 }
 
-// authed requires a live session cookie, unless the login is disabled.
+// authed requires a live session cookie (either name), unless the login is
+// disabled.
 func (d *Daemon) authed(w http.ResponseWriter, r *http.Request) bool {
 	if d.Sessions == nil {
 		return true
 	}
-	if c, err := r.Cookie(sessionCookie); err == nil && d.Sessions.Valid(c.Value) {
-		return true
+	for _, name := range []string{sessionCookie, oldSessionCookie} {
+		if c, err := r.Cookie(name); err == nil && d.Sessions.Valid(c.Value) {
+			return true
+		}
 	}
 	writeError(w, http.StatusUnauthorized, "login_required", "login required")
 	return false

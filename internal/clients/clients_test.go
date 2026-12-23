@@ -128,7 +128,7 @@ func TestParseIfaces(t *testing.T) {
 
 func TestDeltasSpeedsAndNames(t *testing.T) {
 	e := newEnv(t, t0)
-	// Connected long before homenet started: its counters so far are not counted.
+	// Connected long before Backpocket started: its counters so far are not counted.
 	e.f.stations["wlan2"] = sta(macA, 1000, 5000, 600)
 	e.poll(0)
 	if v := e.client(macA); v.Today != (Amount{}) || !v.Online || v.Iface != "wlan2" || v.Band != "5g" || v.Guest {
@@ -346,7 +346,7 @@ func TestPersistenceRoundTripAndRestart(t *testing.T) {
 		t.Fatalf("file: %v %v", st, err)
 	}
 
-	// The same associations go on while homenet restarts: the gap is counted.
+	// The same associations go on while Backpocket restarts: the gap is counted.
 	e.restart()
 	e.f.stations["wlan2"] = dump(sta(macA, 150, 1600, 13), sta(macB, 10, 10, 2))
 	e.poll(10 * time.Second)
@@ -452,7 +452,7 @@ func TestRestartWithFailingUbusKeepsTheMonth(t *testing.T) {
 	if err := e.tr.Save(); err != nil {
 		t.Fatal(err)
 	}
-	// homenet restarts while ubus and date fail (not ready, a timeout).
+	// Backpocket restarts while ubus and date fail (not ready, a timeout).
 	e.f.ubusDown = true
 	e.restart()
 	e.f.stations["wlan2"] = sta(macA, 200, 2000, 8)

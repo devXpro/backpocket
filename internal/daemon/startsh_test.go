@@ -24,10 +24,10 @@ import (
 
 // The boot script (deploy/start.sh) runs for real, under dash when the system
 // has it (the nearest to busybox ash), else sh. Its "ip" is this test binary
-// behind a symlink: with HOMENET_FAKE_ROUTER set, it acts on a fake router
+// behind a symlink: with BACKPOCKET_FAKE_ROUTER set, it acts on a fake router
 // whose state lives in that JSON file.
 func TestMain(m *testing.M) {
-	if state := os.Getenv("HOMENET_FAKE_ROUTER"); state != "" {
+	if state := os.Getenv("BACKPOCKET_FAKE_ROUTER"); state != "" {
 		os.Exit(fakeCommand(state, filepath.Base(os.Args[0]), os.Args[1:]))
 	}
 	os.Exit(m.Run())
@@ -59,7 +59,7 @@ func fakeCommand(statePath, name string, args []string) int {
 
 type boot struct {
 	t     *testing.T
-	dir   string // HOMENET_DIR
+	dir   string // BACKPOCKET_DIR
 	state string // the fake router's state file
 	env   []string
 }
@@ -75,8 +75,8 @@ func newBoot(t *testing.T, stateJSON string) *boot {
 		t.Fatal(err)
 	}
 	files := map[string]string{
-		filepath.Join(bin, "sleep"):   "#!/bin/sh\nexit 0\n",                         // the boot-marker wait must not take minutes
-		filepath.Join(dir, "homenet"): "#!/bin/sh\ntouch \"$HOMENET_DIR/DISABLE\"\n", // one "serve", then the launcher stops
+		filepath.Join(bin, "sleep"):      "#!/bin/sh\nexit 0\n",                            // the boot-marker wait must not take minutes
+		filepath.Join(dir, "backpocket"): "#!/bin/sh\ntouch \"$BACKPOCKET_DIR/DISABLE\"\n", // one "serve", then the launcher stops
 	}
 	for path, body := range files {
 		if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
@@ -89,7 +89,7 @@ func newBoot(t *testing.T, stateJSON string) *boot {
 		}
 	}
 	b := &boot{t: t, dir: dir, state: filepath.Join(t.TempDir(), "router.json")}
-	b.env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOMENET_DIR=" + dir, "HOMENET_FAKE_ROUTER=" + b.state}
+	b.env = []string{"PATH=" + bin + ":/usr/bin:/bin", "BACKPOCKET_DIR=" + dir, "BACKPOCKET_FAKE_ROUTER=" + b.state}
 	return b
 }
 
@@ -164,7 +164,7 @@ func TestBootScriptArmsBothKillSwitchesAndTheDaemonAdoptsThem(t *testing.T) {
 		if len(r.Rules[91]) != 1 || len(r.Rules6[91]) != 1 || !r.Steering() || d.Status().LastError != "" {
 			t.Fatalf("after the daemon's start: %v / %v steering=%v err=%q", r.Rules[91], r.Rules6[91], r.Steering(), d.Status().LastError)
 		}
-		// Switching off leaves nothing of homenet behind.
+		// Switching off leaves nothing of the tunnel behind.
 		if err := d.SetTunnel(false, ""); err != nil {
 			t.Fatal(err)
 		}

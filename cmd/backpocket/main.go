@@ -1,12 +1,13 @@
-// Command homenet turns the ZTE U60 Pro's LAN into a piece of the home network:
+// Command backpocket is Backpocket, the add-on for the ZTE U60 Pro. Its VPN part
+// turns the LAN into a piece of the home network:
 // LAN clients reach the internet through a WireGuard tunnel to the home router,
 // with a kill switch, DNS through the tunnel and IPv6 blocked.
 //
-//	homenet plan   -profile F   print what "up" would do, change nothing (any OS)
-//	homenet up     -profile F   bring the tunnel up (or repair it)
-//	homenet down                remove everything homenet created
-//	homenet status              print the live state as JSON
-//	homenet serve  -profile F   keep the chosen state, repair it, serve the page and API
+//	backpocket plan   -profile F   print what "up" would do, change nothing (any OS)
+//	backpocket up     -profile F   bring the tunnel up (or repair it)
+//	backpocket down                remove everything the tunnel created
+//	backpocket status              print the live state as JSON
+//	backpocket serve  -profile F   keep the chosen state, repair it, serve the page and API
 //
 // serve keeps its profiles next to the state file (profiles.json and
 // profiles/<id>.conf). On the first start, F (the single profile of older
@@ -56,13 +57,13 @@ func main() {
 	cmd := os.Args[1]
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	cfg := tunnel.Default()
-	profilePath := fs.String("profile", "/data/homenet/profile.conf", "WireGuard client profile exported by the home router (serve: imported once as \"Home\")")
+	profilePath := fs.String("profile", "/data/backpocket/profile.conf", "WireGuard client profile exported by the home router (serve: imported once as \"Home\")")
 	fs.StringVar(&cfg.LAN, "lan", cfg.LAN, "LAN bridge whose clients use the tunnel")
 	fs.StringVar(&cfg.Iface, "iface", cfg.Iface, "WireGuard interface name")
 	fs.IntVar(&cfg.MTU, "mtu", cfg.MTU, "tunnel MTU (the profile may lower it)")
 	listen := fs.String("listen", "192.168.0.1:9191", "serve: LAN address for the page and API")
-	statePath := fs.String("state", "/data/homenet/state.json", "serve: where the on/off choice is kept")
-	pidPath := fs.String("pidfile", "/data/homenet/serve.pid", "serve: pid file")
+	statePath := fs.String("state", "/data/backpocket/state.json", "serve: where the on/off choice is kept")
+	pidPath := fs.String("pidfile", "/data/backpocket/serve.pid", "serve: pid file")
 	interval := fs.Duration("interval", 30*time.Second, "serve: repair interval")
 	stale := fs.Duration("stale", 3*time.Minute, "serve: handshake age that triggers an endpoint re-resolve")
 	shaperDryRun := fs.Bool("shaper-dry-run", false, "serve: log the speed limit commands instead of running them (also: a file SHAPER_DRY_RUN next to the state file)")
@@ -86,20 +87,20 @@ func main() {
 		usage()
 	}
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "homenet:", err)
+		fmt.Fprintln(os.Stderr, "backpocket:", err)
 		os.Exit(1)
 	}
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: homenet plan|up|down|status|serve [-profile FILE] [-lan br-lan] [-iface wg0] [-mtu 1380]")
+	fmt.Fprintln(os.Stderr, "usage: backpocket plan|up|down|status|serve [-profile FILE] [-lan br-lan] [-iface wg0] [-mtu 1380]")
 	os.Exit(2)
 }
 
 // serve runs until SIGTERM/SIGINT. Exiting leaves the tunnel as it is: with
 // the tunnel on, the kill switch keeps holding LAN traffic.
 func serve(cfg tunnel.Config, profilePath, statePath, pidPath, listen string, interval, stale time.Duration, shaperDryRun bool) error {
-	logger := log.New(os.Stderr, "homenet: ", log.LstdFlags)
+	logger := log.New(os.Stderr, "backpocket: ", log.LstdFlags)
 	client, err := wgctrl.New()
 	if err != nil {
 		return err
@@ -208,10 +209,10 @@ func up(cfg tunnel.Config, path string) error {
 		return err
 	}
 	if !p.FullTunnel() {
-		fmt.Fprintln(os.Stderr, "homenet: note: profile AllowedIPs lack 0.0.0.0/0; homenet uses a full tunnel anyway")
+		fmt.Fprintln(os.Stderr, "backpocket: note: profile AllowedIPs lack 0.0.0.0/0; Backpocket uses a full tunnel anyway")
 	}
 	if !p.DNS.IsValid() {
-		fmt.Fprintln(os.Stderr, "homenet: warning: profile has no IPv4 DNS; LAN DNS stays on the router (leaks to the operator)")
+		fmt.Fprintln(os.Stderr, "backpocket: warning: profile has no IPv4 DNS; LAN DNS stays on the router (leaks to the operator)")
 	}
 	client, err := wgctrl.New()
 	if err != nil {

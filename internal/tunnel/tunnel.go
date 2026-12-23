@@ -181,7 +181,7 @@ func Repair(r firewall.Runner, dev Device, resolve Resolver, cfg Config, p *wgco
 		return err
 	}
 	if !same {
-		// A switch that failed half way, or a manual "homenet up" with another
+		// A switch that failed half way, or a manual "backpocket up" with another
 		// profile: rebuild with LAN traffic held, never steer into it.
 		return Switch(r, dev, resolve, cfg, p)
 	}
@@ -382,7 +382,7 @@ func lanPrefixes(out string) []string {
 	return nets
 }
 
-// Status is what homenet reports about the tunnel.
+// Status is what Backpocket reports about the tunnel.
 type Status struct {
 	Link           bool   `json:"link"`
 	KillSwitch     bool   `json:"kill_switch"`      // the IPv4 rule

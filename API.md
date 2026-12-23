@@ -1,7 +1,7 @@
-# homenet HTTP API (v1)
+# Backpocket HTTP API (v1)
 
-The contract between homenet (the daemon on the router) and its clients: the Pocket Router iOS app and homenet's own
-page. Base URL `http://192.168.0.1:9191` (the address `homenet serve` listens on). Every response is JSON except the
+The contract between Backpocket (the daemon on the router) and its clients: the Pocket Router iOS app and Backpocket's own
+page. Base URL `http://192.168.0.1:9191` (the address `backpocket serve` listens on). Every response is JSON except the
 page (`GET /`) and `204 No Content`.
 
 Changes to this API are additive. The section "Deviations and additions" at the end lists every place where this
@@ -11,12 +11,17 @@ document goes beyond or differs from the original specification of the VPN profi
 
 - **Host check (DNS rebinding guard).** The `Host` header must be exactly the listen address, `192.168.0.1:9191`.
   Anything else gets `421 {"error": "unknown host", "code": "unknown_host"}`, before any other check.
-- **Session.** Every endpoint except the page, login and logout needs the session cookie `homenet_session` (set by
+- **Session.** Every endpoint except the page, login and logout needs the session cookie `backpocket_session` (set by
   login, HttpOnly, SameSite=Strict, 30 days). Without it: `401 {"error": "login required", "code": "login_required"}`.
-  The `error` text `login required` is fixed: the app detects homenet by it.
-- **CSRF.** Every state change (POST, PATCH, DELETE, including login and logout) needs the header `X-Homenet: 1`.
-  Without it: `403 {"error": "missing X-Homenet header", "code": "missing_header"}`. This check comes before the
-  session check.
+  The `error` text `login required` is fixed: the app detects Backpocket by it.
+- **CSRF.** Every state change (POST, PATCH, PUT, DELETE, including login and logout) needs the header
+  `X-Backpocket: 1`. Without it: `403 {"error": "missing X-Backpocket header", "code": "missing_header"}`. This check
+  comes before the session check.
+- **Old names (deprecated).** Backpocket was called homenet before, and Pocket Router up to 1.0.6 still uses the old
+  names, so both stay accepted: the header `X-Homenet: 1` works wherever `X-Backpocket: 1` does, and the cookie
+  `homenet_session` wherever `backpocket_session` does. Login sets both cookies with the same session, the old one
+  first (1.0.6 reads the first `homenet_session` in the joined `Set-Cookie`); logout clears both. New clients should
+  send only the new names.
 - **Errors** are `{"error": "<English text>", "code": "<stable code>"}`. Clients show their own text per `code`; the
   `error` text is for logs and may change. Unknown paths answer `404 {"error": "not found", "code": "not_found"}`.
 - **Secrets.** No response, log line or error ever contains a private key or a preshared key. Parse errors name the
@@ -36,7 +41,7 @@ The redacted view of a WireGuard client config (`wgconf.Summary`). The peer key 
 | `peer_public_key` | string | base64 |
 | `has_preshared_key` | bool | |
 | `endpoint` | string | `host:port` as written; the host is the home's public name or address: do not log it |
-| `allowed_ips` | [string] | as written; homenet always routes everything (0.0.0.0/0) through the tunnel anyway |
+| `allowed_ips` | [string] | as written; Backpocket always routes everything (0.0.0.0/0) through the tunnel anyway |
 | `persistent_keepalive_s` | int | absent when not set |
 | `full_tunnel` | bool | `allowed_ips` covers `0.0.0.0/0` |
 
@@ -114,7 +119,7 @@ One device's traffic and speed limit (`GET /api/v1/clients` lists them; reset an
 
 Counters come from the Wi-Fi driver (`iw dev wlanX station dump`), the only per-device numbers on this router that see
 traffic the IPA hardware offload forwards. They cover Wi-Fi clients only (USB and cable clients are not listed).
-Station counters restart when a device re-associates or changes band; homenet counts across that. Records of devices
+Station counters restart when a device re-associates or changes band; Backpocket counts across that. Records of devices
 not seen for 62 days are dropped.
 
 ## Endpoints
@@ -125,11 +130,11 @@ The page (HTML). No session needed; it shows the login form when the API answers
 
 ### `POST /api/v1/login`
 
-Body `{"password": "<router admin password>"}`. homenet checks it with the router's own login and never stores it.
+Body `{"password": "<router admin password>"}`. Backpocket checks it with the router's own login and never stores it.
 
 | Result | Body |
 |---|---|
-| `200` | `{"ok": true}` and the `homenet_session` cookie |
+| `200` | `{"ok": true}` and the session cookie, twice: `homenet_session` (deprecated) and `backpocket_session` |
 | `400` | `{"error": "password required", "code": "password_required"}` |
 | `401` | `{"error": "wrong password", "code": "wrong_password"}` (answered after a 1 s delay) |
 | `429` | `{"error": "locked", "code": "locked", "retry_after_s": 300}`: the router's own lockout after 5 failures |
@@ -138,7 +143,7 @@ Body `{"password": "<router admin password>"}`. homenet checks it with the route
 
 ### `POST /api/v1/logout`
 
-Body ignored. `200 {"ok": true}`, the cookie is cleared. Needs `X-Homenet` but no session.
+Body ignored. `200 {"ok": true}`, both cookies are cleared. Needs `X-Backpocket` but no session.
 
 ### `GET /api/v1/status`
 
@@ -152,7 +157,7 @@ behaves as before: it switches the tunnel with the active profile. With it, the 
 | Case | Result |
 |---|---|
 | applied | `200` with the Status |
-| saved, but applying failed (DNS, netlink, …) | `502` with the Status; `last_error` says why, LAN traffic stays held by the kill switch, and homenet retries every 30 s. Same as before. |
+| saved, but applying failed (DNS, netlink, …) | `502` with the Status; `last_error` says why, LAN traffic stays held by the kill switch, and Backpocket retries every 30 s. Same as before. |
 | `enabled: true` and no profile active (none given, none chosen) | `409 {"code": "no_profile"}`; nothing changes |
 | `profile` unknown | `404 {"code": "not_found"}`; nothing changes |
 | body is not `{"enabled": bool, …}` | `400 {"code": "bad_request"}` |
@@ -166,8 +171,8 @@ tunnel stays off (nothing changes on the router).
 
 ```
 POST /api/v1/tunnel
-Cookie: homenet_session=…
-X-Homenet: 1
+Cookie: backpocket_session=…
+X-Backpocket: 1
 Content-Type: application/json
 
 {"enabled": true, "profile": "q7rn2mxa"}
@@ -211,8 +216,8 @@ and the config itself.
 
 ```
 POST /api/v1/profiles?dry_run=1
-Cookie: homenet_session=…
-X-Homenet: 1
+Cookie: backpocket_session=…
+X-Backpocket: 1
 Content-Type: multipart/form-data; boundary=x
 
 --x
@@ -261,18 +266,18 @@ case is allowed. Errors: `not_found`, `name_required` (also for a body without `
   (also one never seen yet), by this period's usage (down + up, largest first).
 - `limits.state`: `off` (no limit saved), `active`, `paused` with `reason`:
   - `stock_limit`: the router's own speed limit is on (`zwrt_router.qos.total_limit_switch` or
-    `st_total_limit_switch`); homenet removes its rules and leaves the router's QoS alone while it lasts;
+    `st_total_limit_switch`); Backpocket removes its rules and leaves the router's QoS alone while it lasts;
   - `power_saving`: Power Saving is on (`zwrt_zte_mc.power.power_saver_mode`), same;
   - `apply_failed`: applying the limits failed, or the router's own internet check (one DNS query to 1.1.1.1) worked
     before the change and failed three times in the 30 s after it; everything was undone. The limits stay saved and
-    are tried again after the next `POST /api/v1/clients/limit` (any value) or a restart of homenet.
-- `limits.accelerator`: the hardware path (IPA) is on. homenet switches it off while a limit is applied and the tunnel
+    are tried again after the next `POST /api/v1/clients/limit` (any value) or a restart of Backpocket.
+- `limits.accelerator`: the hardware path (IPA) is on. Backpocket switches it off while a limit is applied and the tunnel
   is off (without that, tc never sees the traffic), and back on when it is no longer needed, unless the router's own
   QoS owns it. Read every 10 s.
 - `reason` is absent unless `state` is `paused`.
 
-An older homenet answers `404 not_found` here: the app hides the features. So does this one when the file
-`/data/homenet/CLIENTS_OFF` existed at its start (the owner's off switch for this part).
+An older build answers `404 not_found` here: the app hides the features. So does this one when the file
+`/data/backpocket/CLIENTS_OFF` existed at its start (the owner's off switch for this part).
 
 ### `POST /api/v1/clients/reset`
 
@@ -283,7 +288,7 @@ now; saved at once.
 |---|---|
 | `200` | the Client |
 | `400 bad_request` | not JSON, or `mac` is not an Ethernet MAC |
-| `404 not_found` | homenet has no record of the MAC |
+| `404 not_found` | Backpocket has no record of the MAC |
 | `500 internal` | the file could not be written; nothing changed |
 
 ### `POST /api/v1/clients/limit`
@@ -303,7 +308,7 @@ second (the call does not wait for them or for the 30 s internet check: read `li
 How limits work on the router: download with an htb root on each Wi-Fi interface (a class per limited device, a u32
 filter on the destination MAC; other traffic is not shaped), upload with an ingress qdisc on each Wi-Fi interface whose
 u32 filter on the source MAC redirects into an unused ifb with an htb root. Rules are checked every 10 s and rebuilt
-after a Wi-Fi restart. Nothing survives a reboot except the saved limits, which homenet applies again at start.
+after a Wi-Fi restart. Nothing survives a reboot except the saved limits, which Backpocket applies again at start.
 
 ## Limits
 
@@ -347,7 +352,7 @@ mark are fine.
 | `limit_out_of_range` | 400 | clients/limit | a limit outside 100 … 1 000 000 kbit/s; the body adds `min_kbps` and `max_kbps` |
 | `own_device` | 409 | clients/limit | older builds only: the requester's own device could not be limited (now it can, from 500 kbit/s) |
 | `login_required` | 401 | every endpoint with a session | no or expired session |
-| `missing_header` | 403 | every state change | no `X-Homenet: 1` |
+| `missing_header` | 403 | every state change | no `X-Backpocket: 1` (nor the old `X-Homenet: 1`) |
 | `unknown_host` | 421 | everything | wrong `Host` header |
 | `password_required` | 400 | login | no password in the body |
 | `wrong_password` | 401 | login | |
@@ -378,7 +383,7 @@ mark are fine.
    where the old binary left the LAN open until the next repair. The LAN connections are flushed after every switch,
    also a failed one.
 10. **`tunnel.kill_switch_ipv6`** is new in the Status (additive): the kill switch now has an IPv6 routing rule next to
-    the IPv4 one. `kill_switch` keeps its meaning (the IPv4 rule). homenet's page shows "armed" only when both are.
+    the IPv4 one. `kill_switch` keeps its meaning (the IPv4 rule). Backpocket's page shows "armed" only when both are.
 
 ### Per-device traffic and speed limits (2026-12-23, relative to the Devices build's original specification)
 
@@ -388,8 +393,14 @@ mark are fine.
 13. **`POST /api/v1/clients/reset` answers `404` only without any record.** A MAC that has only a saved limit (never
     seen) resets fine (its counters are zero anyway).
 14. **Which clients are listed**: online now, seen since the start of the monthly period, or with a saved limit.
-15. **Speeds are 0 on the first reading** of a new association (a band hop, a re-association, homenet's start).
+15. **Speeds are 0 on the first reading** of a new association (a band hop, a re-association, Backpocket's start).
 16. **The limit call returns before the rules are applied**; `limits.state` shows the outcome on the next `GET`
     (`apply_failed` up to about 30 s later).
-17. **`CLIENTS_OFF`**: with `/data/homenet/CLIENTS_OFF` present at start, the three endpoints answer `404 not_found` like
-    an older homenet.
+17. **`CLIENTS_OFF`**: with `/data/backpocket/CLIENTS_OFF` present at start, the three endpoints answer `404 not_found` like
+    an older build.
+
+### The rename (Backpocket 1.0)
+
+18. **New wire names**: the header `X-Backpocket: 1` and the cookie `backpocket_session`. The old `X-Homenet: 1` and
+    `homenet_session` are deprecated but still accepted, and login still sets `homenet_session` (first) next to the new
+    cookie, because Pocket Router 1.0.6 uses the old names. Error texts say Backpocket; codes did not change.

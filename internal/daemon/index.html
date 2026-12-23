@@ -170,7 +170,7 @@ const host = endpoint => (endpoint || "").replace(/:\d+$/, "");
 // Friendly words for the API's error codes; the server's text is the fallback.
 const messages = {
   invalid_config: "This is not a WireGuard client configuration.",
-  too_many_peers: "The configuration has more than one [Peer]; homenet needs exactly one.",
+  too_many_peers: "The configuration has more than one [Peer]; Backpocket needs exactly one.",
   missing_field: "The configuration lacks a required part (PrivateKey, IPv4 Address, PublicKey or Endpoint).",
   name_required: "Give the profile a name.",
   name_too_long: "The name is longer than 40 characters.",
@@ -225,7 +225,7 @@ function show(view) {
 
 const send = (method, url, body) => fetch(url, {
   method,
-  headers: { "Content-Type": "application/json", "X-Homenet": "1" },
+  headers: { "Content-Type": "application/json", "X-Backpocket": "1" },
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 const post = (url, body) => send("POST", url, body || {});
@@ -375,7 +375,7 @@ $("pnext").addEventListener("click", async () => {
   $("pnext").disabled = true; $("adderr").textContent = "";
   $("pnext").textContent = save ? "Saving…" : (source === "qr" ? "Reading the photo…" : "Checking…");
   try {
-    const r = await fetch("/api/v1/profiles" + (save ? "" : "?dry_run=1"), { method: "POST", headers: { "X-Homenet": "1" }, body: fd });
+    const r = await fetch("/api/v1/profiles" + (save ? "" : "?dry_run=1"), { method: "POST", headers: { "X-Backpocket": "1" }, body: fd });
     if (r.status === 401) { show("login"); return; }
     if (!r.ok) { $("adderr").textContent = await failure(r); $("pnext").textContent = save ? "Save" : "Preview"; return; }
     const p = await r.json();
@@ -390,7 +390,7 @@ $("pnext").addEventListener("click", async () => {
     $("vend").textContent = s.endpoint || "—";
     $("vdns").textContent = s.dns || "none: DNS would go through the operator";
     $("vdns").className = s.dns ? "" : "warn";
-    $("vfull").textContent = s.full_tunnel ? "yes" : "no (homenet sends everything through it anyway)";
+    $("vfull").textContent = s.full_tunnel ? "yes" : "no (Backpocket sends everything through it anyway)";
     $("preview").style.display = "block";
     previewed = true;
     $("pnext").textContent = "Save";

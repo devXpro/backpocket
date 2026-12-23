@@ -1,14 +1,14 @@
 #!/bin/sh
-# homenet launcher. /etc/rc.local starts it in the background at the end of boot:
-#   [ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & )
+# Backpocket launcher. /etc/rc.local starts it in the background at the end of boot:
+#   [ -x /data/backpocket/start.sh ] && ( /data/backpocket/start.sh >/dev/null 2>&1 & ) # backpocket
 #
-# - /data/homenet/DISABLE present: do nothing (autostart off).
+# - /data/backpocket/DISABLE present: do nothing (autostart off).
 # - If the owner left the tunnel on, arm the kill switch at once, before the
 #   daemon is ready, so LAN clients cannot leave through the cellular side
 #   while the firmware finishes booting: IPv4 and IPv6 alike.
-# - Wait for the firmware's boot marker, then run homenet serve and restart it
-#   whenever it exits. The daemon applies the saved on/off state itself.
-DIR=${HOMENET_DIR:-/data/homenet} # the override is for tests
+# - Wait for the firmware's boot marker, then run backpocket serve and restart
+#   it whenever it exits. The daemon applies the saved on/off state itself.
+DIR=${BACKPOCKET_DIR:-/data/backpocket} # the override is for tests
 LOG=$DIR/serve.log
 
 [ -e "$DIR/DISABLE" ] && exit 0
@@ -37,8 +37,8 @@ done
 log "firmware boot done (waited $((i * 2)) s)"
 
 while [ ! -e "$DIR/DISABLE" ]; do
-	"$DIR/homenet" serve -profile "$DIR/profile.conf" >>"$LOG" 2>&1
-	log "homenet exited with $?, restarting in 5 s"
+	"$DIR/backpocket" serve -profile "$DIR/profile.conf" >>"$LOG" 2>&1
+	log "backpocket exited with $?, restarting in 5 s"
 	sleep 5
 done
 log "DISABLE found, launcher stops"

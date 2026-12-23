@@ -1,3 +1,5 @@
+> History: this runbook is from before the rename. Backpocket was then called homenet (binary `homenet`, folder `/data/homenet`, header `X-Homenet`), and the names and paths below are the ones of that time.
+
 # Deploying homenet with per-device traffic and speed limits
 
 How the `clients` build goes onto the router: read-only checks, dry run, deploy, checklist, rollback. It was first

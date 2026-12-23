@@ -1,6 +1,6 @@
-# Backpocket: root-level add-on for the ZTE U60 Pro (the homenet daemon).
+# Backpocket: an add-on for the ZTE U60 Pro router.
 
-# Build output (the deployed sha256 is recorded in docs/deploy-*.md)
+# Build output (the deployed sha256 is recorded in docs/history/deploy-*.md)
 /bin/
 
 # WireGuard profiles live only on the router

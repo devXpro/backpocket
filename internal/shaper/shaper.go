@@ -77,10 +77,10 @@ type Status struct {
 type Shaper struct {
 	Runner    Runner
 	Log       *log.Logger
-	StatePath string                          // /data/homenet/shaper.json
+	StatePath string                          // /data/backpocket/shaper.json
 	Limits    func() map[string]clients.Limit // the saved limits by MAC
 	Ifaces    func() []string                 // the Wi-Fi interfaces
-	TunnelOn  func() bool                     // homenet's tunnel is on: LAN traffic already uses the CPU path
+	TunnelOn  func() bool                     // Backpocket's tunnel is on: LAN traffic already uses the CPU path
 	Probe     func() error                    // connectivity check (ProbeDNS on the router)
 	Sleep     func(time.Duration)
 	DryRun    bool // log the commands that would change something, run only the reads
@@ -96,11 +96,13 @@ type Shaper struct {
 	failed   string // signature of an owner's change whose apply failed; retried only after the next change
 	retryIn  int    // reconciles to wait before retrying a failed re-apply of unchanged limits
 	backoff  int    // the next wait, doubling up to maxBackoff
-	ownAccel bool   // homenet switched the accelerator off
+	ownAccel bool   // Backpocket switched the accelerator off
 	dryAccel *bool  // dry run: what the accelerator would be
 	errOnce  string
 }
 
+// persisted is shaper.json. The key keeps the old name so state moved from
+// /data/homenet reads the same.
 type persisted struct {
 	AcceleratorOff bool `json:"accelerator_off_by_homenet"`
 }
@@ -112,7 +114,7 @@ func (s *Shaper) init() {
 	})
 }
 
-// Load reads whether homenet switched the accelerator off before a restart,
+// Load reads whether Backpocket switched the accelerator off before a restart,
 // so it can switch it back on later. Errors only cost that memory.
 func (s *Shaper) Load() {
 	s.init()
@@ -190,7 +192,7 @@ func (s *Shaper) Reconcile() {
 
 	if reason := s.firmwareQoS(); reason != "" {
 		if ours(qd, s.Ifaces()) {
-			s.Log.Printf("shaper: the router's own QoS is on (%s): removing homenet's limits", reason)
+			s.Log.Printf("shaper: the router's own QoS is on (%s): removing Backpocket's limits", reason)
 			s.teardown(qd, s.Ifaces())
 		}
 		s.applied = ""
@@ -362,7 +364,7 @@ func (s *Shaper) setAccel(on bool) error {
 	return nil
 }
 
-// restoreAccel switches the accelerator back on if homenet switched it off.
+// restoreAccel switches the accelerator back on if Backpocket switched it off.
 func (s *Shaper) restoreAccel(accel bool) bool {
 	if !s.ownAccel {
 		return accel
@@ -453,7 +455,7 @@ func existing(names []string, qd map[string][]qdisc) []string {
 	return out
 }
 
-// ours reports whether any of homenet's rules exist.
+// ours reports whether any of Backpocket's rules exist.
 func ours(qd map[string][]qdisc, wifi []string) bool {
 	for _, n := range wifi {
 		if ownsRoot(qd[n]) || ownsIngress(qd[n]) {
@@ -463,7 +465,7 @@ func ours(qd map[string][]qdisc, wifi []string) bool {
 	return slices.ContainsFunc(ifbs, func(n string) bool { return ownsIFB(qd[n]) })
 }
 
-// teardown removes homenet's rules: the ingress redirects first, then the
+// teardown removes Backpocket's rules: the ingress redirects first, then the
 // roots, then the ifb goes down and back to noop. Errors are logged.
 func (s *Shaper) teardown(qd map[string][]qdisc, wifi []string) {
 	try := func(name string, args ...string) {
@@ -489,7 +491,7 @@ func (s *Shaper) teardown(qd map[string][]qdisc, wifi []string) {
 	}
 }
 
-// pickIFB returns homenet's ifb, else an unused one. The kernel never lists a
+// pickIFB returns Backpocket's ifb, else an unused one. The kernel never lists a
 // device's built-in noop root in `tc qdisc show` (checked on the router), so an
 // unused ifb is one with no qdisc listed there whose `ip -o link show` says
 // "qdisc noop".
@@ -638,7 +640,7 @@ func (p plan) commands(wifi []string, ifb string) [][]string {
 	return cmds
 }
 
-// apply rebuilds homenet's rules from scratch: the old ones go, then the ifb
+// apply rebuilds Backpocket's rules from scratch: the old ones go, then the ifb
 // (so no redirect ever points to a missing class), then each interface.
 func (s *Shaper) apply(p plan, qd map[string][]qdisc, wifi []string) error {
 	ifb := ""

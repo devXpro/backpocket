@@ -144,7 +144,7 @@ func (e *env) do(q req) *httptest.ResponseRecorder {
 		r.Header.Set("Content-Type", q.ctype)
 	}
 	if !q.noCSRF {
-		r.Header.Set("X-Homenet", "1")
+		r.Header.Set("X-Backpocket", "1")
 	}
 	if !q.noCookie {
 		r.AddCookie(e.cookie)
@@ -376,6 +376,78 @@ func TestStateFileStaysCompatible(t *testing.T) {
 	}
 }
 
+// Pocket Router 1.0.6 sends X-Homenet and reads the homenet_session cookie
+// from the login's Set-Cookie (URLSession joins several Set-Cookie headers
+// with ", "); the page and newer clients use X-Backpocket and
+// backpocket_session. Both names must work, in any mix.
+func TestOldAndNewWireNamesBothWork(t *testing.T) {
+	e := newEnv(t)
+	call := func(method, path, body, header string, cookies ...*http.Cookie) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, "http://"+host+path, strings.NewReader(body))
+		if header != "" {
+			r.Header.Set(header, "1")
+		}
+		for _, c := range cookies {
+			r.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		e.h.ServeHTTP(rec, r)
+		return rec
+	}
+	rec := call(http.MethodPost, "/api/v1/login", `{"password":"s3cret"}`, "X-Homenet")
+	set := rec.Result().Header.Values("Set-Cookie")
+	if rec.Code != http.StatusOK || len(set) != 2 {
+		t.Fatalf("login with the old header: %d, Set-Cookie %q", rec.Code, set)
+	}
+	// What app 1.0.6 sees: one joined header, and it takes the first homenet_session.
+	joined := strings.Join(set, ", ")
+	name, rest, _ := strings.Cut(joined, "=")
+	token, _, _ := strings.Cut(rest, ";")
+	if name != "homenet_session" || token == "" {
+		t.Fatalf("the joined Set-Cookie must start with homenet_session: %q", joined)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 2 || cookies[0].Name != "homenet_session" || cookies[1].Name != "backpocket_session" ||
+		cookies[0].Value != token || cookies[1].Value != token {
+		t.Fatalf("login cookies: %v", cookies)
+	}
+	for _, c := range cookies {
+		if !c.HttpOnly || c.SameSite != http.SameSiteStrictMode || c.Path != "/" || c.MaxAge != 3600 {
+			t.Errorf("cookie %s: %+v", c.Name, c)
+		}
+	}
+	oldC, newC := &http.Cookie{Name: "homenet_session", Value: token}, &http.Cookie{Name: "backpocket_session", Value: token}
+	for _, header := range []string{"X-Homenet", "X-Backpocket"} {
+		for _, c := range []*http.Cookie{oldC, newC} {
+			if rec := call(http.MethodGet, "/api/v1/status", "", header, c); rec.Code != http.StatusOK {
+				t.Errorf("status with %s and %s: %d", header, c.Name, rec.Code)
+			}
+			if rec := call(http.MethodPost, "/api/v1/tunnel", `{"enabled":false}`, header, c); rec.Code != http.StatusOK {
+				t.Errorf("tunnel with %s and %s: %d %s", header, c.Name, rec.Code, rec.Body)
+			}
+		}
+	}
+	wantError(t, call(http.MethodPost, "/api/v1/tunnel", `{"enabled":false}`, "X-Other", newC), http.StatusForbidden, "missing_header")
+	wantError(t, call(http.MethodGet, "/api/v1/status", "", "X-Backpocket", &http.Cookie{Name: "other_session", Value: token}),
+		http.StatusUnauthorized, "login_required")
+
+	// Logout with the old names ends the session under both and clears both cookies.
+	rec = call(http.MethodPost, "/api/v1/logout", "", "X-Homenet", oldC)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("logout: %d", rec.Code)
+	}
+	cleared := map[string]bool{}
+	for _, c := range rec.Result().Cookies() {
+		cleared[c.Name] = c.MaxAge < 0 && c.Value == ""
+	}
+	if !cleared["homenet_session"] || !cleared["backpocket_session"] {
+		t.Errorf("logout must clear both cookies: %q", rec.Result().Header.Values("Set-Cookie"))
+	}
+	for _, c := range []*http.Cookie{oldC, newC} {
+		wantError(t, call(http.MethodGet, "/api/v1/status", "", "X-Backpocket", c), http.StatusUnauthorized, "login_required")
+	}
+}
+
 func TestEndpointsNeedSessionHeaderAndHost(t *testing.T) {
 	e := newEnv(t)
 	p := e.add("Home", e.conf("10.5.5.7/32", "10.5.5.1", "h.example.net:51820"))
@@ -402,7 +474,7 @@ func TestEndpointsNeedSessionHeaderAndHost(t *testing.T) {
 	if len(e.list()) != 1 || e.r.Link {
 		t.Error("a refused request changed something")
 	}
-	// The app detects homenet by this exact text.
+	// The app detects Backpocket by this exact text.
 	rec := e.do(req{method: http.MethodGet, path: "/api/v1/status", noCookie: true})
 	if !strings.Contains(rec.Body.String(), `"error":"login required"`) {
 		t.Errorf("detection text changed: %s", rec.Body)

@@ -1,5 +1,5 @@
 // Package fakerouter is an in-memory router for tests: it answers the
-// commands homenet runs (ip rule/route/link/address, iptables, ip6tables,
+// commands Backpocket runs (ip rule/route/link/address, iptables, ip6tables,
 // conntrack, sysctl) and the WireGuard device calls, and keeps enough state to
 // check invariants after every single step.
 //
