@@ -1,0 +1,4 @@
+#!/bin/sh
+# backpocket stub version=0.0.0-dev
+# A stand-in for development and tests: it is not Backpocket.
+echo "backpocket stub"
