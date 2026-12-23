@@ -1,7 +1,8 @@
 // Package fakerouter is an in-memory router for tests: it answers the
-// commands homenet runs (ip rule/route/link/address, iptables, ip6tables,
-// conntrack, sysctl) and the WireGuard device calls, and keeps enough state to
-// check invariants after every single step.
+// commands Backpocket runs (ip rule/route/link/address, iptables, ip6tables,
+// conntrack, sysctl; for the teardown also tc qdisc show/del, uci get and the
+// firmware's accelerator switch) and the WireGuard device calls, and keeps
+// enough state to check invariants after every single step.
 //
 // It models two kernel behaviours that matter for leak checks: deleting wg0
 // takes its addresses, configuration and table route with it, and deleting
@@ -33,6 +34,13 @@ type Router struct {
 	Dev       wgtypes.Device // wg0 configuration (keys, peers)
 	Handshake time.Time      // reported for every peer
 	Calls     []string       // every command and device change, in order
+
+	// Qdiscs per device as "kind handle parent" ("mq 0: root", "htb 1: root",
+	// "ingress ffff: ffff:fff1"); tc never lists a built-in noop root, so an
+	// unused ifb has none. UCI holds the values "uci -q get" reads; the
+	// firmware's accelerator switch sets zwrt_router.tmp_router.close_ipa_acce.
+	Qdiscs map[string][]string `json:",omitempty"`
+	UCI    map[string]string   `json:",omitempty"`
 
 	// After runs after every command and device change (also failed ones),
 	// with the call as recorded in Calls.
@@ -106,6 +114,12 @@ func (r *Router) Run(name string, args ...string) (string, error) {
 			out, err = r.ipt(name, args)
 		case "ip":
 			out, err = r.ip(args)
+		case "tc":
+			out, err = r.tc(args)
+		case "uci":
+			out, err = r.uci(args)
+		case "sh":
+			out, err = r.sh(args)
 		case "sysctl", "conntrack":
 		default:
 			err = fmt.Errorf("fakerouter: unknown command %q", call)
@@ -180,8 +194,12 @@ func (r *Router) Device(name string) (*wgtypes.Device, error) {
 	return &d, nil
 }
 
-// rule handles "rule show", "rule add SELECTOR... pref N" and "rule del pref N"
-// on one address family's rules.
+// rule handles "rule show", "rule add SELECTOR... [pref N]" and "rule del
+// [SELECTOR...] pref N" on one address family's rules, as the kernel does: a
+// rule added without a preference gets the one just below the first rule
+// after "local" (the firmware's scripts add rules so), and a delete takes the
+// first rule at the preference that has the selector, or any rule there when
+// none is given.
 func rule(rules map[int][]string, a []string) (string, error) {
 	line := strings.Join(a, " ")
 	switch {
@@ -198,22 +216,35 @@ func rule(rules map[int][]string, a []string) (string, error) {
 			}
 		}
 		return strings.TrimSpace(b.String()), nil
-	case strings.HasPrefix(line, "rule add "):
-		pref, err := strconv.Atoi(a[len(a)-1])
-		if err != nil || a[len(a)-2] != "pref" {
+	case len(a) > 2 && a[0] == "rule" && a[1] == "add":
+		r, pref, ok := withPref(a[2:])
+		if !ok {
+			var prefs []int
+			for p := range rules {
+				prefs = append(prefs, p)
+			}
+			slices.Sort(prefs)
+			if len(prefs) > 1 && prefs[1] > 0 {
+				pref = prefs[1] - 1
+			}
+		}
+		if r == "" {
 			return "", errors.New("bad rule")
 		}
-		r := strings.Join(a[2:len(a)-2], " ")
 		if slices.Contains(rules[pref], r) {
 			return "", errors.New("RTNETLINK answers: File exists")
 		}
 		rules[pref] = append(rules[pref], r)
-	case strings.HasPrefix(line, "rule del pref "):
-		pref, _ := strconv.Atoi(a[3])
-		if len(rules[pref]) == 0 {
+	case len(a) > 2 && a[0] == "rule" && a[1] == "del":
+		r, pref, ok := withPref(a[2:])
+		if !ok {
+			return "", fmt.Errorf("fakerouter: rule del without a preference %q", line)
+		}
+		i := slices.IndexFunc(rules[pref], func(have string) bool { return r == "" || have == r })
+		if i < 0 {
 			return "", errors.New("RTNETLINK answers: No such file or directory")
 		}
-		if rules[pref] = rules[pref][1:]; len(rules[pref]) == 0 {
+		if rules[pref] = slices.Delete(slices.Clone(rules[pref]), i, i+1); len(rules[pref]) == 0 {
 			delete(rules, pref)
 		}
 	default:
@@ -284,10 +315,80 @@ func (r *Router) ip(a []string) (string, error) {
 		r.Route = true
 	case line == "route flush table 100":
 		r.Route = false
+	case strings.HasPrefix(line, "link set dev ifb") && (a[4] == "up" || a[4] == "down"):
 	default:
 		return "", fmt.Errorf("fakerouter: unknown ip command %q", line)
 	}
 	return "", nil
+}
+
+// tc handles "qdisc show" and "qdisc del dev X root|ingress".
+func (r *Router) tc(a []string) (string, error) {
+	line := strings.Join(a, " ")
+	switch {
+	case line == "qdisc show":
+		devs := make([]string, 0, len(r.Qdiscs))
+		for d := range r.Qdiscs {
+			devs = append(devs, d)
+		}
+		slices.Sort(devs)
+		var b strings.Builder
+		for _, d := range devs {
+			for _, q := range r.Qdiscs[d] {
+				f := strings.Fields(q)
+				where := "root"
+				if f[2] != "root" {
+					where = "parent " + f[2]
+				}
+				fmt.Fprintf(&b, "qdisc %s %s dev %s %s refcnt 2\n", f[0], f[1], d, where)
+			}
+		}
+		return b.String(), nil
+	case len(a) == 5 && a[0] == "qdisc" && a[1] == "del" && a[2] == "dev":
+		dev, which := a[3], a[4]
+		i := slices.IndexFunc(r.Qdiscs[dev], func(q string) bool {
+			f := strings.Fields(q)
+			return which == "root" && f[2] == "root" || which == "ingress" && f[0] == "ingress"
+		})
+		if i < 0 {
+			return "", errors.New("RTNETLINK answers: No such file or directory")
+		}
+		r.Qdiscs[dev] = slices.Delete(r.Qdiscs[dev], i, i+1)
+		if which == "root" && strings.HasPrefix(dev, "wlan") {
+			r.Qdiscs[dev] = append(r.Qdiscs[dev], "mq 0: root") // the driver's default comes back
+		}
+		if len(r.Qdiscs[dev]) == 0 {
+			delete(r.Qdiscs, dev)
+		}
+		return "", nil
+	}
+	return "", fmt.Errorf("fakerouter: unknown tc command %q", line)
+}
+
+// uci handles "-q get KEY".
+func (r *Router) uci(a []string) (string, error) {
+	if len(a) == 3 && a[0] == "-q" && a[1] == "get" {
+		if v, ok := r.UCI[a[2]]; ok {
+			return v, nil
+		}
+		return "", errors.New("exit status 1")
+	}
+	return "", fmt.Errorf("fakerouter: unknown uci command %q", strings.Join(a, " "))
+}
+
+// sh handles the firmware's accelerator switch.
+func (r *Router) sh(a []string) (string, error) {
+	line := strings.Join(a, " ")
+	for arg, v := range map[string]string{"on": "0", "off": "1"} {
+		if line == "-c . /sbin/router_common.sh; accelate_modem_proc "+arg {
+			if r.UCI == nil {
+				r.UCI = map[string]string{}
+			}
+			r.UCI["zwrt_router.tmp_router.close_ipa_acce"] = v
+			return "", nil
+		}
+	}
+	return "", fmt.Errorf("fakerouter: unknown sh command %q", line)
 }
 
 // ipt handles "-w 2 -t TABLE OP CHAIN [SPEC...]".
@@ -344,4 +445,15 @@ func (r *Router) ipt(cmd string, a []string) (string, error) {
 		return "", fmt.Errorf("fakerouter: unknown op %s", op)
 	}
 	return "", nil
+}
+
+// withPref splits "SELECTOR... pref N" into the selector and N; ok is false
+// when the words end without a preference.
+func withPref(a []string) (selector string, pref int, ok bool) {
+	if n := len(a); n >= 2 && a[n-2] == "pref" {
+		if p, err := strconv.Atoi(a[n-1]); err == nil {
+			return strings.Join(a[:n-2], " "), p, true
+		}
+	}
+	return strings.Join(a, " "), 0, false
 }

@@ -1,9 +1,9 @@
 // Package wgconf parses the wg-quick style client configuration that a
 // WireGuard server (here: a TP-Link Deco) exports for one client.
 //
-// Only the fields homenet needs are kept. Hooks (PreUp, PostUp, ...), Table,
+// Only the fields Backpocket needs are kept. Hooks (PreUp, PostUp, ...), Table,
 // FwMark, SaveConfig and other wg-quick extras are ignored on purpose:
-// homenet never runs commands taken from a profile.
+// Backpocket never runs commands taken from a profile.
 //
 // Parse errors never repeat text from the configuration: a key pasted into the
 // wrong field must not come back in an error message, a log line or an API

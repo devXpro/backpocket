@@ -129,7 +129,7 @@ type presence struct {
 // Tracker keeps the counters. Set the exported fields, then Load, then Run.
 type Tracker struct {
 	Runner  Runner
-	Path    string // /data/homenet/clients.json
+	Path    string // /data/backpocket/clients.json
 	ARPPath string // /proc/net/arp
 	SysNet  string // /sys/class/net: interfaces missing there are not asked; "" asks all
 	Now     func() time.Time

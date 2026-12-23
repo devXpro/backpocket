@@ -12,6 +12,12 @@
 // switch has an IPv6 twin at the same preference that makes forwarded LAN
 // IPv6 unreachable. Being a routing rule, it cannot be pushed aside when the
 // stock firewall rebuilds FORWARD on WAN events, as the HOMENET6_FWD jump can.
+//
+// A rule is Backpocket's only when its selector says so, never by its
+// preference alone: the firmware's scripts add rules without a preference,
+// and the kernel gives such a rule the one just below the first rule after
+// "local", which is PrefLAN while only the kill switch is there. Rules are
+// deleted with their full selector for the same reason.
 package tunnel
 
 import (
@@ -42,6 +48,40 @@ type Config struct {
 // Default returns the settings for the ZTE U60 Pro.
 func Default() Config {
 	return Config{Iface: "wg0", LAN: "br-lan", Table: 100, PrefLAN: 90, PrefKill: 91, MTU: 1380, Keepalive: 25 * time.Second}
+}
+
+// ownRule is one of Backpocket's ip rules: its selector and its preference.
+type ownRule struct {
+	selector []string
+	pref     int
+}
+
+func steering(cfg Config) ownRule {
+	return ownRule{[]string{"iif", cfg.LAN, "lookup", strconv.Itoa(cfg.Table)}, cfg.PrefLAN}
+}
+
+func killSwitch(cfg Config) ownRule {
+	return ownRule{[]string{"iif", cfg.LAN, "unreachable"}, cfg.PrefKill}
+}
+
+// args is the "ip" command line that adds or deletes the rule (op "add" or
+// "del"; family "-6" for its IPv6 twin), with the full selector.
+func (o ownRule) args(op string, family ...string) []string {
+	a := append(append([]string{}, family...), "rule", op)
+	return append(append(a, o.selector...), "pref", strconv.Itoa(o.pref))
+}
+
+// in reports whether a listing of listRules holds the rule: "from all
+// <selector>" at its preference, maybe followed by words the kernel adds
+// (such as "[detached]"). Other rules at that preference do not count.
+func (o ownRule) in(rules map[int][]string) bool {
+	want := "from all " + strings.Join(o.selector, " ")
+	for _, r := range rules[o.pref] {
+		if r == want || strings.HasPrefix(r, want+" ") {
+			return true
+		}
+	}
+	return false
 }
 
 // Device configures and reads the kernel WireGuard device (*wgctrl.Client).
@@ -136,18 +176,19 @@ func Hold(r firewall.Runner, cfg Config) error {
 	if _, err := firewall.Ensure(r, firewall.Guard(cfg.LAN)); err != nil {
 		return fmt.Errorf("firewall: %w", err)
 	}
-	if _, steering := rules[cfg.PrefLAN]; !steering {
+	steer := steering(cfg)
+	if !steer.in(rules) {
 		return nil
 	}
 	for i := 0; i < 8; i++ {
-		if _, err := r.Run("ip", "rule", "del", "pref", strconv.Itoa(cfg.PrefLAN)); err != nil {
+		if _, err := r.Run("ip", steer.args("del")...); err != nil {
 			break
 		}
 	}
 	if rules, err = listRules(r); err != nil {
 		return err
 	}
-	if _, steering := rules[cfg.PrefLAN]; steering {
+	if steer.in(rules) {
 		return fmt.Errorf("LAN rule %d cannot be removed", cfg.PrefLAN)
 	}
 	return nil
@@ -181,7 +222,7 @@ func Repair(r firewall.Runner, dev Device, resolve Resolver, cfg Config, p *wgco
 		return err
 	}
 	if !same {
-		// A switch that failed half way, or a manual "homenet up" with another
+		// A switch that failed half way, or a manual "backpocket up" with another
 		// profile: rebuild with LAN traffic held, never steer into it.
 		return Switch(r, dev, resolve, cfg, p)
 	}
@@ -276,9 +317,8 @@ func ensureRules(r firewall.Runner, cfg Config) error {
 	if err := armKill(r, cfg, rules); err != nil {
 		return err
 	}
-	lan := []string{"rule", "add", "iif", cfg.LAN, "lookup", strconv.Itoa(cfg.Table), "pref", strconv.Itoa(cfg.PrefLAN)}
-	if !strings.Contains(rules[cfg.PrefLAN], "lookup "+strconv.Itoa(cfg.Table)) {
-		if out, err := r.Run("ip", lan...); err != nil {
+	if steer := steering(cfg); !steer.in(rules) {
+		if out, err := r.Run("ip", steer.args("add")...); err != nil {
 			return fmt.Errorf("LAN rule: %w: %s", err, out)
 		}
 	}
@@ -288,9 +328,10 @@ func ensureRules(r firewall.Runner, cfg Config) error {
 // armKill adds the missing kill switch rules, IPv4 first (rules is the IPv4
 // listing), then its IPv6 twin. deploy/start.sh adds the same two rules at
 // boot when the tunnel was left on; these checks adopt them.
-func armKill(r firewall.Runner, cfg Config, rules map[int]string) error {
-	if !strings.Contains(rules[cfg.PrefKill], "unreachable") {
-		if out, err := r.Run("ip", "rule", "add", "iif", cfg.LAN, "unreachable", "pref", strconv.Itoa(cfg.PrefKill)); err != nil {
+func armKill(r firewall.Runner, cfg Config, rules map[int][]string) error {
+	kill := killSwitch(cfg)
+	if !kill.in(rules) {
+		if out, err := r.Run("ip", kill.args("add")...); err != nil {
 			return fmt.Errorf("kill switch rule: %w: %s", err, out)
 		}
 	}
@@ -298,41 +339,47 @@ func armKill(r firewall.Runner, cfg Config, rules map[int]string) error {
 	if err != nil {
 		return err
 	}
-	if !strings.Contains(rules6[cfg.PrefKill], "unreachable") {
-		if out, err := r.Run("ip", "-6", "rule", "add", "iif", cfg.LAN, "unreachable", "pref", strconv.Itoa(cfg.PrefKill)); err != nil {
+	if !kill.in(rules6) {
+		if out, err := r.Run("ip", kill.args("add", "-6")...); err != nil {
 			return fmt.Errorf("IPv6 kill switch rule: %w: %s", err, out)
 		}
 	}
 	return nil
 }
 
-// listRules returns "ip rule show" (or "ip -6 rule show") keyed by preference.
-func listRules(r firewall.Runner, family ...string) (map[int]string, error) {
+// listRules returns "ip rule show" (or "ip -6 rule show") keyed by
+// preference: the rules at each one, as "from all ...".
+func listRules(r firewall.Runner, family ...string) (map[int][]string, error) {
 	out, err := r.Run("ip", append(family, "rule", "show")...)
 	if err != nil {
 		return nil, fmt.Errorf("ip %s rule show: %w", strings.Join(family, " "), err)
 	}
-	rules := map[int]string{}
+	rules := map[int][]string{}
 	for _, line := range strings.Split(out, "\n") {
 		pref, rest, ok := strings.Cut(strings.TrimSpace(line), ":")
 		if !ok {
 			continue
 		}
 		if n, err := strconv.Atoi(pref); err == nil {
-			rules[n] += strings.TrimSpace(rest) + " "
+			rules[n] = append(rules[n], strings.TrimSpace(rest))
 		}
 	}
 	return rules, nil
 }
 
+// HasRules reports whether the steering rule or the IPv4 kill switch is there.
+func HasRules(r firewall.Runner, cfg Config) bool {
+	rules, err := listRules(r)
+	return err == nil && (steering(cfg).in(rules) || killSwitch(cfg).in(rules))
+}
+
 // Down removes everything Up created. The steering rule goes first, so LAN
-// traffic hits the kill switch, and only then the kill switch itself.
+// traffic hits the kill switch, and only then the kill switch itself. Each
+// goes with its selector: a rule of the firmware's at the same preference
+// stays.
 func Down(r firewall.Runner, cfg Config) {
-	for _, del := range [][]string{
-		{"rule", "del", "pref", strconv.Itoa(cfg.PrefLAN)},
-		{"rule", "del", "pref", strconv.Itoa(cfg.PrefKill)},
-		{"-6", "rule", "del", "pref", strconv.Itoa(cfg.PrefKill)},
-	} {
+	steer, kill := steering(cfg), killSwitch(cfg)
+	for _, del := range [][]string{steer.args("del"), kill.args("del"), kill.args("del", "-6")} {
 		for i := 0; i < 8; i++ {
 			if _, err := r.Run("ip", del...); err != nil {
 				break
@@ -382,7 +429,7 @@ func lanPrefixes(out string) []string {
 	return nets
 }
 
-// Status is what homenet reports about the tunnel.
+// Status is what Backpocket reports about the tunnel.
 type Status struct {
 	Link           bool   `json:"link"`
 	KillSwitch     bool   `json:"kill_switch"`      // the IPv4 rule
@@ -399,11 +446,11 @@ type Status struct {
 func GetStatus(r firewall.Runner, dev Device, cfg Config, now time.Time) Status {
 	var s Status
 	if rules, err := listRules(r); err == nil {
-		s.KillSwitch = strings.Contains(rules[cfg.PrefKill], "unreachable")
-		s.Steering = strings.Contains(rules[cfg.PrefLAN], "lookup "+strconv.Itoa(cfg.Table))
+		s.KillSwitch = killSwitch(cfg).in(rules)
+		s.Steering = steering(cfg).in(rules)
 	}
 	if rules, err := listRules(r, "-6"); err == nil {
-		s.KillSwitchIPv6 = strings.Contains(rules[cfg.PrefKill], "unreachable")
+		s.KillSwitchIPv6 = killSwitch(cfg).in(rules)
 	}
 	d, err := dev.Device(cfg.Iface)
 	if err != nil || len(d.Peers) == 0 {

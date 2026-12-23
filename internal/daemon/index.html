@@ -90,6 +90,23 @@
   .dev .act { margin-top:8px; background:none; border:1px solid #2a323b; color:var(--err); border-radius:10px; padding:6px 10px; font-size:14px; }
   .dev .lim { color:var(--wait); }
   #dnote { width:100%; max-width:360px; margin-top:8px; padding:0 4px; color:var(--wait); font-size:13px; }
+  #syscard { margin-top:8px; }
+  .row .seg { margin:0; padding:2px; flex:none; word-break:normal; }
+  .row .seg button { flex:none; padding:4px 12px; font-size:14px; white-space:nowrap; }
+  .switch { position:relative; width:46px; height:28px; flex:none; }
+  .switch input { position:absolute; opacity:0; width:0; height:0; }
+  .switch span { position:absolute; inset:0; background:#2a323b; border-radius:14px; cursor:pointer; transition:background .2s; }
+  .switch span::before { content:""; position:absolute; width:22px; height:22px; left:3px; top:3px; background:#fff; border-radius:50%; transition:transform .2s; }
+  .switch input:checked + span { background:var(--on); }
+  .switch input:checked + span::before { transform:translateX(18px); }
+  .switch input:disabled + span { opacity:.5; }
+  #snotes { display:block; width:100%; max-width:360px; margin-top:10px; padding:0 4px; color:var(--blue); font-size:14px; text-decoration:none; }
+  .danger { padding:14px 16px; }
+  .danger p { color:var(--dim); font-size:14px; margin:0 0 12px; }
+  .danger-btn { width:100%; margin-top:12px; padding:14px; border:none; border-radius:12px; background:#3a1518; color:var(--err); font-size:17px; font-weight:600; }
+  .danger-btn[disabled] { opacity:.5; }
+  #removed { display:none; max-width:360px; text-align:center; margin-top:40px; }
+  #removed p { color:var(--dim); font-size:15px; }
 </style>
 </head>
 <body>
@@ -146,12 +163,33 @@
       <div class="card" id="dlist"><div class="empty">Loading…</div></div>
     </div>
 
+    <div id="system" hidden>
+      <div class="section later">System</div>
+      <div class="card" id="syscard">
+        <div class="row"><span>Version</span><span id="sver">—</span></div>
+        <div class="row"><span>Updates</span><span id="supd">—</span></div>
+        <div class="row" id="slastrow" hidden><span>Last</span><span id="slast"></span></div>
+        <div class="row"><span>Channel</span><span class="seg" id="schan"><button type="button" data-ch="stable">Stable</button><button type="button" data-ch="beta">Beta</button></span></div>
+        <div class="row"><span>Install automatically</span><label class="switch"><input type="checkbox" id="sauto"><span></span></label></div>
+      </div>
+      <button class="secondary" id="scheck">Check for Updates</button>
+      <button class="primary" id="sinstall" hidden></button>
+      <a id="snotes" hidden target="_blank" rel="noopener">What's new</a>
+      <div class="head"><span>Danger zone</span></div>
+      <div class="card danger">
+        <p>Backpocket runs on the router with full system rights. Removing it undoes its changes and deletes its folder: the router works as before.</p>
+        <input id="rmpw" type="password" autocomplete="current-password" placeholder="Admin password">
+        <button type="button" class="danger-btn" id="rmbtn">Remove Backpocket</button>
+      </div>
+    </div>
+
     <button class="logout" id="logout">Sign out</button>
   </div>
+  <div id="removed"><div class="state">Backpocket is removed</div><p>The router works as it did before. Restart it to finish.</p><p id="hookleft" hidden>One line that started Backpocket stays in the router's start-up file, /etc/rc.local, because Backpocket does not edit that file in its present shape. The line does nothing now.</p></div>
   <div class="err" id="err"></div>
 <script>
 const $ = id => document.getElementById(id);
-let current = null, busy = false, profiles = [], editing = false, source = "config", previewed = false;
+let current = null, busy = false, profiles = [], editing = false, source = "config", previewed = false, gone = false;
 
 function bytes(n) {
   if (!n) return "0";
@@ -170,7 +208,7 @@ const host = endpoint => (endpoint || "").replace(/:\d+$/, "");
 // Friendly words for the API's error codes; the server's text is the fallback.
 const messages = {
   invalid_config: "This is not a WireGuard client configuration.",
-  too_many_peers: "The configuration has more than one [Peer]; homenet needs exactly one.",
+  too_many_peers: "The configuration has more than one [Peer]; Backpocket needs exactly one.",
   missing_field: "The configuration lacks a required part (PrivateKey, IPv4 Address, PublicKey or Endpoint).",
   name_required: "Give the profile a name.",
   name_too_long: "The name is longer than 40 characters.",
@@ -219,25 +257,28 @@ function render(v) {
 }
 
 function show(view) {
+  if (gone) return; // Backpocket was removed: nothing comes back
   $("login").style.display = view === "login" ? "block" : "none";
   $("main").style.display = view === "main" ? "flex" : "none";
 }
 
 const send = (method, url, body) => fetch(url, {
   method,
-  headers: { "Content-Type": "application/json", "X-Homenet": "1" },
+  headers: { "Content-Type": "application/json", "X-Backpocket": "1" },
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 const post = (url, body) => send("POST", url, body || {});
 
 async function refresh() {
-  if (busy) return;
+  if (busy || gone) return;
   try {
     const r = await fetch("/api/v1/status", { cache: "no-store" });
     if (r.status === 401) { show("login"); return; }
     show("main");
     render(await r.json());
-  } catch (e) { $("err").textContent = "Router not reachable"; }
+  } catch (e) { // not while an update restarts Backpocket: the System section says so
+    if (!gone && !(sys && busyStates.includes((sys.update || {}).state))) $("err").textContent = "Router not reachable";
+  }
 }
 
 async function loadProfiles() {
@@ -375,7 +416,7 @@ $("pnext").addEventListener("click", async () => {
   $("pnext").disabled = true; $("adderr").textContent = "";
   $("pnext").textContent = save ? "Saving…" : (source === "qr" ? "Reading the photo…" : "Checking…");
   try {
-    const r = await fetch("/api/v1/profiles" + (save ? "" : "?dry_run=1"), { method: "POST", headers: { "X-Homenet": "1" }, body: fd });
+    const r = await fetch("/api/v1/profiles" + (save ? "" : "?dry_run=1"), { method: "POST", headers: { "X-Backpocket": "1" }, body: fd });
     if (r.status === 401) { show("login"); return; }
     if (!r.ok) { $("adderr").textContent = await failure(r); $("pnext").textContent = save ? "Save" : "Preview"; return; }
     const p = await r.json();
@@ -390,7 +431,7 @@ $("pnext").addEventListener("click", async () => {
     $("vend").textContent = s.endpoint || "—";
     $("vdns").textContent = s.dns || "none: DNS would go through the operator";
     $("vdns").className = s.dns ? "" : "warn";
-    $("vfull").textContent = s.full_tunnel ? "yes" : "no (homenet sends everything through it anyway)";
+    $("vfull").textContent = s.full_tunnel ? "yes" : "no (Backpocket sends everything through it anyway)";
     $("preview").style.display = "block";
     previewed = true;
     $("pnext").textContent = "Save";
@@ -553,13 +594,128 @@ async function resetDevice(c) {
   loadDevices();
 }
 
+// System: version, updates over the air, and Remove (GET /api/v1/system).
+let sys = null, sysTimer = null, sysLost = 0;
+const busyStates = ["checking", "downloading", "installing"];
+function when(iso) { return iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : ""; }
+function updateLine(u) {
+  const a = u.available;
+  switch (u.state) {
+    case "checking": return "Checking…";
+    case "available": return "Version " + a.version + " is available";
+    case "downloading": return "Downloading… " + (a && a.size ? Math.floor(100 * (u.downloaded || 0) / a.size) + "%" : "");
+    case "installing": return "Installing…";
+    case "failed": return "Failed: " + u.reason;
+    case "rolled_back": return "Rolled back from " + u.rolled_back_from + ": it did not start";
+    case "needs_setup": return "Version " + a.version + " needs Backpocket Setup";
+  }
+  return u.checked_at ? "Up to date" : "Not checked yet";
+}
+function lastLine(l) {
+  if (!l) return "";
+  switch (l.kind) {
+    case "installed": return "Updated from " + l.from + ", " + when(l.at);
+    case "failed": return "Update to " + l.version + " failed, " + when(l.at);
+    case "rolled_back": return "Rolled back from " + l.version + ", " + when(l.at);
+    case "stopped": return "Stopped after crashing, " + when(l.at);
+  }
+  return "";
+}
+function renderSystem(v) {
+  if (sys && sys.version !== v.version) { location.reload(); return; } // the new build serves its own page
+  sys = v;
+  const u = v.update || {}, a = u.available, busy = busyStates.includes(u.state);
+  $("sver").textContent = v.version;
+  $("supd").textContent = updateLine(u);
+  $("supd").className = ["failed", "rolled_back", "needs_setup"].includes(u.state) ? "warn" : "";
+  $("slast").textContent = lastLine(u.last);
+  $("slastrow").hidden = !u.last;
+  for (const b of $("schan").querySelectorAll("button")) { b.classList.toggle("on", b.dataset.ch === v.channel); b.disabled = busy; }
+  $("sauto").checked = v.auto_install;
+  $("sauto").disabled = busy;
+  $("scheck").disabled = busy;
+  const offer = a && !a.needs_setup && (u.state === "available" || u.state === "failed");
+  $("sinstall").hidden = !offer;
+  if (offer) $("sinstall").textContent = "Install " + a.version + " (" + bytes(a.size) + ")";
+  $("snotes").hidden = !a || !a.notes_url;
+  if (a && a.notes_url) $("snotes").href = a.notes_url;
+  scheduleSystem(busy ? 1500 : 15000);
+}
+function scheduleSystem(ms) { clearTimeout(sysTimer); sysTimer = setTimeout(loadSystem, ms); }
+async function loadSystem() {
+  if ($("main").style.display !== "flex") return;
+  try {
+    const r = await fetch("/api/v1/system", { cache: "no-store" });
+    if (r.status === 401) { show("login"); return; }
+    if (r.status === 404) { $("system").hidden = true; return; }
+    if (!r.ok) { scheduleSystem(15000); return; }
+    sysLost = 0;
+    $("system").hidden = false;
+    renderSystem(await r.json());
+  } catch (e) { // during an update Backpocket restarts: keep asking
+    if (sys && busyStates.includes((sys.update || {}).state)) {
+      sysLost++;
+      $("supd").textContent = sysLost < 90 ? "Restarting…" : "Backpocket has not come back yet";
+      scheduleSystem(2000);
+    } else scheduleSystem(15000);
+  }
+}
+async function systemCall(method, url, body) {
+  try {
+    const r = await send(method, url, body);
+    if (r.status === 401) { show("login"); return; }
+    if (!r.ok) { alert(await failure(r)); loadSystem(); return; }
+    const v = await r.json();
+    if (v.update) renderSystem(v); else loadSystem();
+  } catch (e) { alert("Request failed"); loadSystem(); }
+}
+Object.assign(messages, {
+  busy: "Backpocket is busy with an update. Try again in a moment.",
+  no_update: "There is no update to install. Check for Updates first.",
+  version_changed: "Another version is available now. Check again.",
+  needs_setup: "This update changes the launcher: install it with Backpocket Setup.",
+  stop_failed: "Backpocket could not stop itself. Nothing was removed. Try again, or use Backpocket Setup.",
+  rclocal_write_failed: "Backpocket could not remove its start-up line. Try again, or use Backpocket Setup.",
+  rclocal_unreadable: "Backpocket could not read the router's start-up file. Try again, or use Backpocket Setup.",
+});
+$("scheck").addEventListener("click", () => systemCall("POST", "/api/v1/system/update/check", {}));
+$("sinstall").addEventListener("click", () => {
+  const a = sys && sys.update && sys.update.available;
+  if (!a || !confirm("Download " + bytes(a.size) + " and install " + a.version + "? Backpocket restarts; the VPN stays as it is.")) return;
+  systemCall("POST", "/api/v1/system/update/install", { version: a.version });
+});
+for (const b of $("schan").querySelectorAll("button")) {
+  b.addEventListener("click", () => { if (sys && b.dataset.ch !== sys.channel) systemCall("PUT", "/api/v1/system/settings", { channel: b.dataset.ch }); });
+}
+$("sauto").addEventListener("change", () => systemCall("PUT", "/api/v1/system/settings", { auto_install: $("sauto").checked }));
+$("rmbtn").addEventListener("click", async () => {
+  const pw = $("rmpw").value;
+  if (!pw) { alert("Enter the router's admin password to remove Backpocket."); return; }
+  if (!confirm("Remove Backpocket? The VPN, the device counters and the speed limits go away with it.")) return;
+  $("rmbtn").disabled = true;
+  try {
+    const r = await post("/api/v1/system/uninstall", { password: pw });
+    if (r.status === 202) {
+      $("hookleft").hidden = !(await r.clone().json().catch(() => ({}))).hook_left;
+      $("rmpw").value = "";
+      gone = true; clearInterval(statusTimer); clearTimeout(sysTimer); stopDevices(); $("err").textContent = "";
+      $("main").style.display = "none"; $("removed").style.display = "block";
+      return;
+    }
+    if (r.status === 401 && (await r.clone().json().catch(() => ({}))).code === "login_required") { show("login"); return; }
+    const v = await r.json().catch(() => ({}));
+    alert(r.status === 401 ? "Wrong password" : r.status === 429 ? "Too many attempts. Try again in " + v.retry_after_s + " s." : (messages[v.code] || v.error || "Request failed"));
+  } catch (e) { alert("Request failed"); }
+  finally { $("rmbtn").disabled = false; }
+});
+
 $("login").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   $("signin").disabled = true; $("err").textContent = "";
   try {
     const r = await post("/api/v1/login", { password: $("pw").value });
     const v = await r.json();
-    if (r.ok) { $("pw").value = ""; await refresh(); loadProfiles(); loadDevices(); }
+    if (r.ok) { $("pw").value = ""; await refresh(); loadProfiles(); loadDevices(); loadSystem(); }
     else if (r.status === 429) $("err").textContent = "Too many attempts. Try again in " + v.retry_after_s + " s.";
     else $("err").textContent = r.status === 401 ? "Wrong password" : (v.error || "Sign-in failed");
   } catch (e) { $("err").textContent = "Router not reachable"; }
@@ -577,9 +733,9 @@ $("toggle").addEventListener("click", () => {
   setTunnel({ enabled: !current.enabled });
 });
 
-refresh().then(loadDevices);
+refresh().then(() => { loadDevices(); loadSystem(); });
 loadProfiles();
-setInterval(refresh, 3000);
+const statusTimer = setInterval(refresh, 3000);
 </script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 // Package auth checks the owner's password with the router's own admin login
-// and keeps homenet's browser sessions.
+// and keeps Backpocket's browser sessions.
 //
-// homenet never stores the admin password. StockVerifier runs the same login
+// Backpocket never stores the admin password. StockVerifier runs the same login
 // the stock web page does (zwrt_web over the local ubus socket) and destroys
 // the ZTE session right away; the stock lockout (5 failures, then a wait)
-// therefore protects homenet's page as well.
+// therefore protects Backpocket's page as well.
 package auth
 
 import (

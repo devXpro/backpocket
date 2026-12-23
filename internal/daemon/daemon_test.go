@@ -173,6 +173,24 @@ func TestTickRebuildsMissingLink(t *testing.T) {
 	}
 }
 
+// Review 2, finding 1: Start says whether the apply worked, so the applied
+// marker is written only after one that did.
+func TestStartReportsAFailedApply(t *testing.T) {
+	d, _ := newDaemon(t)
+	if err := d.SetTunnel(true, ""); err != nil {
+		t.Fatal(err)
+	}
+	resolve := d.Resolve
+	d.Resolve = func(string) (*net.UDPAddr, error) { return nil, errors.New("no such host") }
+	if err := d.Start(); err == nil {
+		t.Error("an apply whose endpoint does not resolve must fail")
+	}
+	d.Resolve = resolve
+	if err := d.Start(); err != nil {
+		t.Errorf("a working apply: %v", err)
+	}
+}
+
 func TestSwitchOffTearsDown(t *testing.T) {
 	d, s := newDaemon(t)
 	_ = d.SetTunnel(true, "")
@@ -193,7 +211,7 @@ func TestHandlerGuards(t *testing.T) {
 	do := func(method, host, body string, hdr bool) int {
 		req := httptest.NewRequest(method, "http://"+host+"/api/v1/tunnel", strings.NewReader(body))
 		if hdr {
-			req.Header.Set("X-Homenet", "1")
+			req.Header.Set("X-Backpocket", "1")
 		}
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, req)
@@ -203,7 +221,7 @@ func TestHandlerGuards(t *testing.T) {
 		t.Errorf("foreign Host: %d", c)
 	}
 	if c := do(http.MethodPost, "192.168.0.1:9191", `{"enabled":true}`, false); c != http.StatusForbidden {
-		t.Errorf("no X-Homenet: %d", c)
+		t.Errorf("no X-Backpocket: %d", c)
 	}
 	if c := do(http.MethodPost, "192.168.0.1:9191", `{}`, true); c != http.StatusBadRequest {
 		t.Errorf("empty body: %d", c)
@@ -248,7 +266,7 @@ func TestLoginFlow(t *testing.T) {
 	h := d.Handler()
 	call := func(method, path, body string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
-		req.Header.Set("X-Homenet", "1")
+		req.Header.Set("X-Backpocket", "1")
 		if cookie != nil {
 			req.AddCookie(cookie)
 		}
@@ -267,10 +285,11 @@ func TestLoginFlow(t *testing.T) {
 	}
 	rec := call(http.MethodPost, "/api/v1/login", `{"password":"s3cret"}`, nil)
 	cookies := rec.Result().Cookies()
-	if rec.Code != http.StatusOK || len(cookies) != 1 || !cookies[0].HttpOnly || cookies[0].SameSite != http.SameSiteStrictMode {
+	if rec.Code != http.StatusOK || len(cookies) != 2 || !cookies[1].HttpOnly || cookies[1].SameSite != http.SameSiteStrictMode ||
+		cookies[1].Name != "backpocket_session" {
 		t.Fatalf("login: %d cookies=%v", rec.Code, cookies)
 	}
-	session := cookies[0]
+	session := cookies[1]
 	if c := call(http.MethodGet, "/api/v1/status", "", session).Code; c != http.StatusOK {
 		t.Fatalf("status with session: %d", c)
 	}

@@ -1,7 +1,9 @@
-// Package firewall owns homenet's netfilter rules.
+// Package firewall owns Backpocket's netfilter rules.
 //
 // Every rule lives in a chain named HOMENET_*; the stock chains only get one
-// jump each, kept at position 1. The stock firewall (fw3/QCMAP) may rebuild
+// jump each, kept at position 1. The prefix is the VPN part's old name, kept
+// on purpose: these chains are kernel state that a running install already
+// owns, and renaming them would strand its rules on the router. The stock firewall (fw3/QCMAP) may rebuild
 // its chains at any time, so Ensure is idempotent and meant to be called
 // periodically. Teardown removes the jumps and the chains and nothing else.
 package firewall
@@ -24,7 +26,7 @@ type Config struct {
 	DNS netip.Addr // DNS server reached through the tunnel; invalid = no DNS redirect
 }
 
-// Chain is one chain homenet owns, hooked into a stock chain.
+// Chain is one chain Backpocket owns, hooked into a stock chain.
 type Chain struct {
 	Cmd    string // "iptables" or "ip6tables"
 	Table  string
@@ -34,7 +36,7 @@ type Chain struct {
 }
 
 // Plan returns the chains for cfg. It is pure, so it can be tested and shown
-// (homenet plan) without touching the system.
+// (backpocket plan) without touching the system.
 func Plan(cfg Config) []Chain {
 	lan, wg := cfg.LAN, cfg.WG
 	chains := []Chain{
@@ -225,7 +227,7 @@ func Teardown(r Runner, chains []Chain) {
 }
 
 // Sync makes netfilter match Plan(cfg): Ensure for the planned chains, then
-// Teardown for every chain homenet may own that the plan lacks, such as the
+// Teardown for every chain Backpocket may own that the plan lacks, such as the
 // DNS redirect and its guard left by a previous profile when the new one has
 // no DNS server. Teardown is best effort; the next repair retries.
 func Sync(r Runner, cfg Config) (int, error) {
@@ -251,7 +253,7 @@ func Sync(r Runner, cfg Config) (int, error) {
 	return changes, nil
 }
 
-// AllChains lists every chain homenet may own, so Teardown also cleans up
+// AllChains lists every chain Backpocket may own, so Teardown also cleans up
 // chains from a previous run whose profile had a DNS server.
 func AllChains(lan, wg string) []Chain {
 	return Plan(Config{LAN: lan, WG: wg, DNS: netip.MustParseAddr("127.0.0.1")})

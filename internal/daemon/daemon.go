@@ -24,7 +24,15 @@ import (
 	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
-const sessionCookie = "homenet_session"
+// Wire names. The old ones (deprecated) are still accepted, because Pocket
+// Router 1.0.6 sends them: it reads the session from the homenet_session
+// cookie in the login's Set-Cookie and sends X-Homenet on every request.
+const (
+	sessionCookie    = "backpocket_session"
+	oldSessionCookie = "homenet_session"
+	csrfHeader       = "X-Backpocket"
+	oldCSRFHeader    = "X-Homenet"
+)
 
 // Verifier checks the owner's password (auth.StockVerifier on the router).
 type Verifier interface{ Verify(password string) error }
@@ -58,6 +66,7 @@ type Daemon struct {
 	Sessions    *auth.Sessions   // browser sessions
 	Clients     *clients.Tracker // per-device traffic; nil answers 404 on /api/v1/clients
 	Shaper      *shaper.Shaper   // per-device speed limits; may be nil with Clients
+	System      *System          // version, updates, uninstall; nil answers 404 on /api/v1/system
 
 	tunnelOn atomic.Bool // mirrors enabled for TunnelOn, without d.mu
 
@@ -109,7 +118,7 @@ func (d *Daemon) Load() error {
 }
 
 // importLegacy imports the single profile of older versions (-profile,
-// /data/homenet/profile.conf by default) as "Home" and makes it active. It
+// /data/backpocket/profile.conf by default) as "Home" and makes it active. It
 // runs only while the store has never been written, so a profile the owner
 // deleted does not come back. The file stays where it is, for the old binary.
 // The state is saved before the store: a crash in between repeats the import
@@ -255,9 +264,20 @@ func (d *Daemon) activeProfile() (*wgconf.Profile, error) {
 // Run applies the saved state in full once (as after a boot), then repairs
 // every interval until stop is closed.
 func (d *Daemon) Run(interval time.Duration, stop <-chan struct{}) {
+	_ = d.Start()
+	d.Watch(interval, stop)
+}
+
+// Start applies the saved state in full, as after a boot. The error says why
+// the apply failed (LAN traffic is then held, and the watchdog retries).
+func (d *Daemon) Start() error {
 	d.mu.Lock()
-	_ = d.applyLocked(true)
-	d.mu.Unlock()
+	defer d.mu.Unlock()
+	return d.applyLocked(true)
+}
+
+// Watch repairs every interval until stop is closed.
+func (d *Daemon) Watch(interval time.Duration, stop <-chan struct{}) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {
@@ -315,13 +335,20 @@ func (d *Daemon) Status() View {
 }
 
 // Handler serves the page and the API. hosts lists the accepted Host header
-// values (DNS rebinding guard); state changes also need the X-Homenet header,
-// which a foreign web page cannot send to us without a CORS preflight.
+// values (DNS rebinding guard; none accepts any); state changes also need the
+// X-Backpocket header (or the old X-Homenet), which a foreign web page cannot
+// send to us without a CORS preflight.
 func (d *Daemon) Handler(hosts ...string) http.Handler {
 	allowed := map[string]bool{}
 	for _, h := range hosts {
 		allowed[h] = true
 	}
+	return d.HandlerFor(func(host string) bool { return len(allowed) == 0 || allowed[host] })
+}
+
+// HandlerFor is Handler with a Host check that may change while it runs: the
+// page follows the LAN's address.
+func (d *Daemon) HandlerFor(hostOK func(host string) bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -343,20 +370,7 @@ func (d *Daemon) Handler(hosts ...string) http.Handler {
 			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 			return
 		}
-		err := d.Verifier.Verify(req.Password)
-		var locked auth.ErrLocked
-		switch {
-		case errors.As(err, &locked):
-			writeJSON(w, http.StatusTooManyRequests, map[string]any{"error": "locked", "code": "locked", "retry_after_s": locked.Seconds})
-			return
-		case errors.Is(err, auth.ErrWrongPassword):
-			d.Log.Printf("login: wrong password from %s", r.RemoteAddr)
-			time.Sleep(time.Second)
-			writeError(w, http.StatusUnauthorized, "wrong_password", "wrong password")
-			return
-		case err != nil:
-			d.Log.Printf("login: %v", err)
-			writeError(w, http.StatusBadGateway, "login_check_failed", "router login check failed")
+		if !d.checkPassword(w, r, req.Password, "login") {
 			return
 		}
 		token, err := d.Sessions.New()
@@ -365,18 +379,24 @@ func (d *Daemon) Handler(hosts ...string) http.Handler {
 			return
 		}
 		d.Log.Printf("login: ok from %s", r.RemoteAddr)
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
-			SameSite: http.SameSiteStrictMode, MaxAge: int(d.Sessions.TTL / time.Second)})
+		// One session under both names. The old name goes first: app 1.0.6 takes the first matching
+		// cookie of the joined Set-Cookie header.
+		for _, name := range []string{oldSessionCookie, sessionCookie} {
+			http.SetCookie(w, &http.Cookie{Name: name, Value: token, Path: "/", HttpOnly: true,
+				SameSite: http.SameSiteStrictMode, MaxAge: int(d.Sessions.TTL / time.Second)})
+		}
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("POST /api/v1/logout", func(w http.ResponseWriter, r *http.Request) {
 		if !d.csrfOK(w, r) {
 			return
 		}
-		if c, err := r.Cookie(sessionCookie); err == nil && d.Sessions != nil {
-			d.Sessions.Drop(c.Value)
+		for _, name := range []string{oldSessionCookie, sessionCookie} {
+			if c, err := r.Cookie(name); err == nil && d.Sessions != nil {
+				d.Sessions.Drop(c.Value)
+			}
+			http.SetCookie(w, &http.Cookie{Name: name, Value: "", Path: "/", MaxAge: -1})
 		}
-		http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /api/v1/status", func(w http.ResponseWriter, r *http.Request) {
@@ -423,11 +443,16 @@ func (d *Daemon) Handler(hosts ...string) http.Handler {
 	mux.HandleFunc("GET /api/v1/clients", d.listClients)
 	mux.HandleFunc("POST /api/v1/clients/reset", d.resetClient)
 	mux.HandleFunc("POST /api/v1/clients/limit", d.limitClient)
+	mux.HandleFunc("GET /api/v1/system", d.getSystem)
+	mux.HandleFunc("POST /api/v1/system/update/check", d.checkUpdate)
+	mux.HandleFunc("POST /api/v1/system/update/install", d.installUpdate)
+	mux.HandleFunc("PUT /api/v1/system/settings", d.putSettings)
+	mux.HandleFunc("POST /api/v1/system/uninstall", d.uninstall)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if len(allowed) > 0 && !allowed[r.Host] {
+		if !hostOK(r.Host) {
 			writeError(w, http.StatusMisdirectedRequest, "unknown_host", "unknown host")
 			return
 		}
@@ -435,22 +460,26 @@ func (d *Daemon) Handler(hosts ...string) http.Handler {
 	})
 }
 
-// csrfOK requires the X-Homenet header on state-changing requests.
+// csrfOK requires the X-Backpocket header (or the old X-Homenet) on
+// state-changing requests.
 func (d *Daemon) csrfOK(w http.ResponseWriter, r *http.Request) bool {
-	if r.Header.Get("X-Homenet") != "1" {
-		writeError(w, http.StatusForbidden, "missing_header", "missing X-Homenet header")
+	if r.Header.Get(csrfHeader) != "1" && r.Header.Get(oldCSRFHeader) != "1" {
+		writeError(w, http.StatusForbidden, "missing_header", "missing X-Backpocket header")
 		return false
 	}
 	return true
 }
 
-// authed requires a live session cookie, unless the login is disabled.
+// authed requires a live session cookie (either name), unless the login is
+// disabled.
 func (d *Daemon) authed(w http.ResponseWriter, r *http.Request) bool {
 	if d.Sessions == nil {
 		return true
 	}
-	if c, err := r.Cookie(sessionCookie); err == nil && d.Sessions.Valid(c.Value) {
-		return true
+	for _, name := range []string{sessionCookie, oldSessionCookie} {
+		if c, err := r.Cookie(name); err == nil && d.Sessions.Valid(c.Value) {
+			return true
+		}
 	}
 	writeError(w, http.StatusUnauthorized, "login_required", "login required")
 	return false
