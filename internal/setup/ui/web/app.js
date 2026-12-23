@@ -308,8 +308,8 @@
 
     ready: (s) => {
       const d = s.data || {};
-      kind = !d.copy ? 'repair' : d.from ? 'update' : 'install';
-      const version = kind === 'update' ? t('ready.version_update', { from: d.from, to: d.to }) : t('ready.version', { v: d.copy ? d.to : d.from });
+      kind = !d.copy ? 'repair' : d.from || d.migrate ? 'update' : 'install';
+      const version = d.copy && d.from ? t('ready.version_update', { from: d.from, to: d.to }) : t('ready.version', { v: d.copy ? d.to : d.from });
       const items = [d.copy ? t('ready.copy') : t('ready.keep', { v: d.from })];
       if (d.migrate) items.push(t('ready.migrate'));
       items.push(t('ready.hook'), t('ready.restart'));
@@ -401,15 +401,12 @@
     if (lockTimer && !sameScreen) { clearInterval(lockTimer); lockTimer = null; }
     if (view.after) view.after();
     shownSeq = state.seq;
+    card.dataset.screen = state.screen;
     pending = false;
     const pill = $('#pill');
     if (state.dev) { pill.hidden = false; pill.textContent = t('app.dev'); }
     else if (state.os === 'windows') { pill.hidden = false; pill.textContent = t('app.beta_windows'); }
     else pill.hidden = true;
-    if (!INPUT_SCREENS.has(state.screen)) {
-      const first = card.querySelector('.actions .btn.primary, .actions .btn');
-      if (first && document.activeElement === document.body) first.focus({ preventScroll: true });
-    }
   }
 
   function startLock(seconds, submit) {

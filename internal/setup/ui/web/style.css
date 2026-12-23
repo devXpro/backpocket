@@ -171,11 +171,12 @@ main { flex: 1; width: 100%; max-width: 620px; margin: 0 auto; padding: 18px 20p
 .tone-bad .hero-icon { background: var(--tone-bad); color: var(--rose); }
 .tone-brand .hero-icon { background: none; }
 .tone-brand .hero-icon img { width: 76px; height: 76px; border-radius: 22px; box-shadow: 0 14px 34px rgba(4, 16, 28, 0.3); }
+.hero-icon.spin { border-radius: 50%; }
 .hero-icon.spin::after {
   content: "";
   position: absolute;
   inset: -6px;
-  border-radius: 28px;
+  border-radius: 50%;
   border: 2px solid transparent;
   border-top-color: currentColor;
   border-right-color: currentColor;
@@ -491,3 +492,10 @@ dialog.about .btn { min-height: 44px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001s !important; transition-duration: 0.001s !important; }
 }
+
+/* Inline message icons, code boxes, small buttons */
+.msg svg { flex: none; width: 18px; height: 18px; margin-top: 2px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.codebox pre { padding-right: 56px; }
+.btn.small svg { width: 16px; height: 16px; }
+.app b { color: var(--text); font-size: 15.5px; }
+.row2 .btn { font-size: 15px; min-height: 48px; padding: 0 14px; }
