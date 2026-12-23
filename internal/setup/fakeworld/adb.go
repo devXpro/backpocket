@@ -20,7 +20,7 @@ const Serial = "FAKE0U60PRO"
 
 // exitMarker is what the installer appends to every shell command: the old
 // adbd on the router doesn't pass exit codes back.
-const exitMarker = "; echo __BP_EXIT=$?"
+const exitMarker = "; printf '\\n__BP_EXIT=%s\\n' $?"
 
 type adbRequest struct {
 	Args []string `json:"args"`
@@ -137,7 +137,7 @@ func (w *World) adb(req adbRequest) (adbReply, func()) {
 			return adbReply{Stderr: "fake adb: shell commands must end with the exit marker\n", Code: 1}, nil
 		}
 		out, code, after := w.shell(strings.TrimSuffix(cmd, exitMarker))
-		out += fmt.Sprintf("__BP_EXIT=%d\n", code)
+		out += fmt.Sprintf("\n__BP_EXIT=%d\n", code)
 		// The router's adbd speaks through a pty: CRLF line ends, exit status 0.
 		return adbReply{Stdout: strings.ReplaceAll(out, "\n", "\r\n")}, after
 	}
