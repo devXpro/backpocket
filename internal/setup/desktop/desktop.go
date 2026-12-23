@@ -64,3 +64,15 @@ func DeviceManager() error {
 	}
 	return run("mmc", "devmgmt.msc")
 }
+
+// System is the real desktop, for flow.Config.Desktop.
+type System struct{}
+
+// Reveal shows a file in its folder.
+func (System) Reveal(path string) error { return Reveal(path) }
+
+// OpenFolder opens a folder.
+func (System) OpenFolder(dir string) error { return OpenFolder(dir) }
+
+// DeviceManager opens Windows' Device Manager.
+func (System) DeviceManager() error { return DeviceManager() }

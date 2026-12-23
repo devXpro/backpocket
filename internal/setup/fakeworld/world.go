@@ -56,6 +56,8 @@ type World struct {
 	DataCable    bool // false: a charge-only cable, adb never sees the router
 	NoPermission bool // Linux without the udev rule: adb lists "no permissions"
 	OtherDevices []string
+	ShellDelay   time.Duration // demo: each adb call takes this long
+	LoginDelay   time.Duration // demo: each password check takes this long
 
 	// Router files under /data and /tmp (path -> content), and rc.local's hook.
 	Files     map[string][]byte
@@ -178,6 +180,12 @@ func (w *World) serveUbus(rw http.ResponseWriter, r *http.Request) {
 		obj, _ := q.Params[1].(string)
 		method, _ := q.Params[2].(string)
 		args, _ := q.Params[3].(map[string]any)
+		if method == "web_login" {
+			w.Lock()
+			delay := w.LoginDelay
+			w.Unlock()
+			time.Sleep(delay)
+		}
 		reply := w.ubus(sid, obj, method, args)
 		reply["jsonrpc"] = "2.0"
 		reply["id"] = q.ID

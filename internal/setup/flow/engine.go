@@ -95,6 +95,7 @@ type Router struct {
 	Supported  bool   `json:"supported"`
 	Tested     bool   `json:"tested"`
 	Backpocket string `json:"backpocket"` // absent, legacy, current
+	URL        string `json:"url"`        // Backpocket's page
 }
 
 // State is what the page shows.
@@ -148,11 +149,12 @@ type Engine struct {
 	// work runs (the adb download, the device wait).
 	cancel context.CancelFunc
 
-	adbOnce  sync.Once
-	adbDone  chan struct{}
-	adbPath  string
-	adbErr   error
-	adbStart func()
+	adbOnce    sync.Once
+	adbDone    chan struct{}
+	adbPath    string
+	adbErr     error
+	adbStarted bool // adb start-server ran
+	adbStart   func()
 }
 
 // New makes an engine.
@@ -383,4 +385,15 @@ func problemOf(err error) *Problem {
 		return p
 	}
 	return &Problem{Key: "err.unexpected", Detail: err.Error()}
+}
+
+// Shutdown stops adb's background server, if Setup started one, so nothing
+// of Setup keeps running after it quits.
+func (e *Engine) Shutdown() {
+	e.mu.Lock()
+	path, started := e.adbPath, e.adbStarted
+	e.mu.Unlock()
+	if started && path != "" {
+		adb.Tool{Path: path, Env: e.cfg.ADBEnv}.KillServer()
+	}
 }

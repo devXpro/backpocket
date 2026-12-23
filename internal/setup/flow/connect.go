@@ -57,6 +57,9 @@ func (e *Engine) connect(ctx context.Context, op string, r *Router, t Target) (*
 		return nil, errBack
 	}
 	e.show(screen{Name: "connecting"}, nil)
+	e.mu.Lock()
+	e.adbStarted = true
+	e.mu.Unlock()
 	if err := tool.StartServer(ctx); err != nil {
 		return nil, fail("err.adb_start", err)
 	}

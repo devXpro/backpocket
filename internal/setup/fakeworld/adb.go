@@ -79,6 +79,10 @@ func (w *World) serveADB(rw http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "bad", http.StatusBadRequest)
 		return
 	}
+	w.Lock()
+	delay := w.ShellDelay
+	w.Unlock()
+	time.Sleep(delay)
 	reply, after := w.adb(req)
 	_ = json.NewEncoder(rw).Encode(reply)
 	if after != nil {

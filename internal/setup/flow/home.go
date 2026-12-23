@@ -55,6 +55,7 @@ func (e *Engine) discover(ctx context.Context) (*Router, Target, bool) {
 		Tested:    TestedFirmware[stock.FirmwareKey(hit.g.Firmware)],
 	}
 	r.Backpocket = e.bpClient(hit.t).Probe(ctx).String()
+	r.URL = hit.t.BackpocketURL
 	e.setOp("", r)
 	return r, hit.t, true
 }
