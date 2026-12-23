@@ -11,6 +11,12 @@
 // serve keeps its profiles next to the state file (profiles.json and
 // profiles/<id>.conf). On the first start, F (the single profile of older
 // versions) is imported as the active profile "Home"; F itself stays.
+//
+// serve also counts each Wi-Fi client's traffic (clients.json) and applies the
+// owner's per-device speed limits (shaper.json), apart from the tunnel. Files
+// next to the state file switch that part: CLIENTS_OFF turns it off entirely,
+// SHAPER_DRY_RUN (like -shaper-dry-run) only logs the commands the limits
+// would run.
 package main
 
 import (
@@ -35,8 +41,10 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"homenet/internal/auth"
+	"homenet/internal/clients"
 	"homenet/internal/daemon"
 	"homenet/internal/profiles"
+	"homenet/internal/shaper"
 	"homenet/internal/tunnel"
 	"homenet/internal/wgconf"
 )
@@ -57,6 +65,7 @@ func main() {
 	pidPath := fs.String("pidfile", "/data/homenet/serve.pid", "serve: pid file")
 	interval := fs.Duration("interval", 30*time.Second, "serve: repair interval")
 	stale := fs.Duration("stale", 3*time.Minute, "serve: handshake age that triggers an endpoint re-resolve")
+	shaperDryRun := fs.Bool("shaper-dry-run", false, "serve: log the speed limit commands instead of running them (also: a file SHAPER_DRY_RUN next to the state file)")
 	if err := fs.Parse(os.Args[2:]); err != nil {
 		os.Exit(2)
 	}
@@ -72,7 +81,7 @@ func main() {
 	case "status":
 		err = status(cfg)
 	case "serve":
-		err = serve(cfg, *profilePath, *statePath, *pidPath, *listen, *interval, *stale)
+		err = serve(cfg, *profilePath, *statePath, *pidPath, *listen, *interval, *stale, *shaperDryRun)
 	default:
 		usage()
 	}
@@ -89,7 +98,7 @@ func usage() {
 
 // serve runs until SIGTERM/SIGINT. Exiting leaves the tunnel as it is: with
 // the tunnel on, the kill switch keeps holding LAN traffic.
-func serve(cfg tunnel.Config, profilePath, statePath, pidPath, listen string, interval, stale time.Duration) error {
+func serve(cfg tunnel.Config, profilePath, statePath, pidPath, listen string, interval, stale time.Duration, shaperDryRun bool) error {
 	logger := log.New(os.Stderr, "homenet: ", log.LstdFlags)
 	client, err := wgctrl.New()
 	if err != nil {
@@ -111,6 +120,12 @@ func serve(cfg tunnel.Config, profilePath, statePath, pidPath, listen string, in
 	if err := d.Load(); err != nil {
 		return err
 	}
+	clientsOn := !exists(filepath.Join(dir, "CLIENTS_OFF"))
+	if clientsOn {
+		setupClients(d, dir, logger, shaperDryRun || exists(filepath.Join(dir, "SHAPER_DRY_RUN")))
+	} else {
+		logger.Printf("CLIENTS_OFF found: no traffic counting, no speed limits")
+	}
 	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
 		return err
 	}
@@ -119,6 +134,19 @@ func serve(cfg tunnel.Config, profilePath, statePath, pidPath, listen string, in
 	srv := &http.Server{Addr: listen, Handler: d.Handler(listen), ReadHeaderTimeout: 5 * time.Second}
 	stop := make(chan struct{})
 	go d.Run(interval, stop)
+	counted := make(chan struct{})
+	if clientsOn {
+		go func() { d.Clients.Run(stop); close(counted) }()
+		go func() {
+			select { // after the first station polls, so the shaper knows the Wi-Fi interfaces
+			case <-time.After(5 * time.Second):
+				d.Shaper.Run(stop)
+			case <-stop:
+			}
+		}()
+	} else {
+		close(counted)
+	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.ListenAndServe() }()
 	logger.Printf("serving http://%s (state %s)", listen, statePath)
@@ -134,10 +162,35 @@ func serve(cfg tunnel.Config, profilePath, statePath, pidPath, listen string, in
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
+	select { // the counters are saved on the way out; speed limits stay as they are
+	case <-counted:
+	case <-ctx.Done():
+	}
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
 	}
 	return err
+}
+
+// setupClients adds the traffic counters and the speed limits to the daemon.
+// They run in their own goroutines and never take the tunnel's lock.
+func setupClients(d *daemon.Daemon, dir string, logger *log.Logger, dryRun bool) {
+	runner := timeoutRunner{timeout: 10 * time.Second}
+	tr := &clients.Tracker{Runner: runner, Path: filepath.Join(dir, "clients.json"), ARPPath: "/proc/net/arp",
+		Now: time.Now, Log: logger}
+	tr.Load()
+	sh := &shaper.Shaper{Runner: runner, Log: logger, StatePath: filepath.Join(dir, "shaper.json"),
+		Limits: tr.Limits, Ifaces: tr.Ifaces, TunnelOn: d.TunnelOn, Probe: shaper.ProbeDNS, Sleep: time.Sleep, DryRun: dryRun}
+	sh.Load()
+	if dryRun {
+		logger.Printf("shaper: dry run, speed limit commands are only logged")
+	}
+	d.Clients, d.Shaper = tr, sh
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }
 
 func loadProfile(path string) (*wgconf.Profile, error) {
@@ -204,6 +257,17 @@ type execRunner struct{}
 
 func (execRunner) Run(name string, args ...string) (string, error) {
 	out, err := exec.Command(name, args...).CombinedOutput()
+	return strings.TrimSpace(string(out)), err
+}
+
+// timeoutRunner is execRunner with a deadline, for the counters and the
+// limits: a stuck ubus or tc must not stall them for good.
+type timeoutRunner struct{ timeout time.Duration }
+
+func (r timeoutRunner) Run(name string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 

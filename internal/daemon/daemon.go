@@ -11,12 +11,15 @@ import (
 	"net/http"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"homenet/internal/atomicfile"
 	"homenet/internal/auth"
+	"homenet/internal/clients"
 	"homenet/internal/firewall"
 	"homenet/internal/profiles"
+	"homenet/internal/shaper"
 	"homenet/internal/tunnel"
 	"homenet/internal/wgconf"
 )
@@ -51,8 +54,12 @@ type Daemon struct {
 	Now         func() time.Time
 	Stale       time.Duration // handshake age after which the endpoint is re-resolved
 	Log         *log.Logger
-	Verifier    Verifier       // nil together with Sessions disables the login (tests only)
-	Sessions    *auth.Sessions // browser sessions
+	Verifier    Verifier         // nil together with Sessions disables the login (tests only)
+	Sessions    *auth.Sessions   // browser sessions
+	Clients     *clients.Tracker // per-device traffic; nil answers 404 on /api/v1/clients
+	Shaper      *shaper.Shaper   // per-device speed limits; may be nil with Clients
+
+	tunnelOn atomic.Bool // mirrors enabled for TunnelOn, without d.mu
 
 	mu        sync.Mutex // guards the fields below and Profiles
 	enabled   bool
@@ -90,6 +97,7 @@ func (d *Daemon) Load() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.enabled, d.profile = s.Enabled, s.Profile
+	d.tunnelOn.Store(d.enabled)
 	if err := d.importLegacy(); err != nil {
 		return err
 	}
@@ -170,6 +178,7 @@ func (d *Daemon) SetTunnel(on bool, id string) error {
 		d.Log.Printf("tunnel switched %s, profile %s", map[bool]string{true: "on", false: "off"}[on], d.describe(next))
 	}
 	d.enabled, d.profile = on, next
+	d.tunnelOn.Store(on)
 	if err := d.applyLocked(true); err != nil {
 		return &ApplyError{Err: err}
 	}
@@ -182,6 +191,9 @@ func (d *Daemon) describe(id string) string {
 	}
 	return "none"
 }
+
+// TunnelOn reports the owner's switch without waiting for a running apply.
+func (d *Daemon) TunnelOn() bool { return d.tunnelOn.Load() }
 
 // Tick applies the desired state; the run loop calls it periodically.
 func (d *Daemon) Tick() {
@@ -408,6 +420,9 @@ func (d *Daemon) Handler(hosts ...string) http.Handler {
 	mux.HandleFunc("POST /api/v1/profiles", d.createProfile)
 	mux.HandleFunc("PATCH /api/v1/profiles/{id}", d.renameProfile)
 	mux.HandleFunc("DELETE /api/v1/profiles/{id}", d.deleteProfile)
+	mux.HandleFunc("GET /api/v1/clients", d.listClients)
+	mux.HandleFunc("POST /api/v1/clients/reset", d.resetClient)
+	mux.HandleFunc("POST /api/v1/clients/limit", d.limitClient)
 	mux.HandleFunc("/", func(w http.ResponseWriter, _ *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	})
