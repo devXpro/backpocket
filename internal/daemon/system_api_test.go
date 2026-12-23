@@ -3,6 +3,7 @@ package daemon
 import (
 	"encoding/json"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -167,5 +168,25 @@ func TestSystemUninstallAsksForThePasswordAgain(t *testing.T) {
 	}
 	if strings.Contains(e.logs.String(), "s3cret") {
 		t.Error("the password reached the log")
+	}
+}
+
+func TestPageHasTheSystemSection(t *testing.T) {
+	e := newEnv(t)
+	rec := e.do(req{method: http.MethodGet, path: "/", noCookie: true})
+	page := rec.Body.String()
+	for _, want := range []string{">System<", "Check for Updates", "Remove Backpocket", `fetch("/api/v1/system"`,
+		`"/api/v1/system/update/install"`, `"/api/v1/system/settings"`, `"/api/v1/system/uninstall"`, "full system rights"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+	if strings.Contains(page, "X-Homenet") || !strings.Contains(page, `"X-Backpocket": "1"`) {
+		t.Error("the page must send only the new header")
+	}
+	// The owner's rule: no "root" in a headline.
+	headline := regexp.MustCompile(`(?i)<(h1|div class="section[^"]*"|div class="head"><span|div class="state")[^>]*>[^<]*root`)
+	if m := headline.FindString(page); m != "" {
+		t.Errorf("a headline says root: %q", m)
 	}
 }
