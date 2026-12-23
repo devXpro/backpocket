@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/devXpro/backpocket/internal/atomicfile"
 	"github.com/devXpro/backpocket/internal/layout"
@@ -30,9 +31,6 @@ type HookResult struct {
 	Hook    string `json:"hook"`
 	Changed bool   `json:"changed"`
 }
-
-// exitLine is a top-level exit (not indented): where rc.local stops running.
-var exitLine = regexp.MustCompile(`^exit(\s|$)`)
 
 // line is one line of rc.local with its own terminator ("\n", "\r\n" or ""
 // for a last line without one), so every other line is written back byte
@@ -66,28 +64,109 @@ func joinLines(lines []line) []byte {
 	return b.Bytes()
 }
 
-func isLine(l line, want string) bool { return string(bytes.TrimSpace([]byte(l.text))) == want }
+func isLine(l line, want string) bool { return strings.TrimSpace(l.text) == want }
 
-func firstExit(lines []line) int {
+func isHook(l line) bool { return isLine(l, HookLine) || isLine(l, LegacyHookLine) }
+
+// exitWord is an exit command anywhere in a line of code.
+var exitWord = regexp.MustCompile(`(^|[\s;&|(){}])exit([\s;&|)}]|$)`)
+
+// shape is what Backpocket understands of an rc.local: exit is the index of
+// its final "exit 0" (-1 when it has no exit at all).
+type shape struct{ exit int }
+
+// readShape reads rc.local the conservative way. Backpocket edits only a file
+// whose last statement is "exit 0" at column 0, with no other exit anywhere,
+// or a file with no exit at all, and only when its own line and the legacy
+// line stand alone at top level. Anything else (an indented or a second exit,
+// an exit in a function or an if, a heredoc, a quote or a line that goes on
+// to the next line, unbalanced blocks, a hook line inside a block) is
+// "unusual", and the file is left as it is.
+func readShape(lines []line) (shape, bool) {
+	exits, final, depth, last := 0, -1, 0, -1
 	for i, l := range lines {
-		if exitLine.MatchString(l.text) {
-			return i
+		code := strings.TrimSpace(l.text)
+		if code == "" || strings.HasPrefix(code, "#") {
+			continue
+		}
+		last = i
+		if strings.Contains(code, "<<") || strings.HasSuffix(code, `\`) ||
+			strings.Count(code, `"`)%2 != 0 || strings.Count(code, "'")%2 != 0 || strings.Count(code, "`")%2 != 0 {
+			return shape{}, false
+		}
+		if isHook(l) && depth != 0 {
+			return shape{}, false
+		}
+		if exitWord.MatchString(code) {
+			exits++
+			if strings.TrimRight(l.text, " \t") == "exit 0" && depth == 0 {
+				final = i
+			}
+		}
+		if depth = blocks(code, depth); depth < 0 {
+			return shape{}, false
 		}
 	}
-	return -1
+	switch {
+	case depth != 0:
+		return shape{}, false
+	case exits == 0:
+		return shape{exit: -1}, true
+	case exits == 1 && final >= 0 && final == last:
+		return shape{exit: final}, true
+	}
+	return shape{}, false
 }
 
-// HookState is "installed" when rc.local holds the hook line exactly once
-// and before its first top-level exit (so it runs), else "absent".
-func HookState(rc []byte) string {
-	lines := splitLines(rc)
-	exit, at, n := firstExit(lines), -1, 0
-	for i, l := range lines {
-		if isLine(l, HookLine) {
-			at, n = i, n+1
+// blocks follows a line's shell blocks: the keywords that open and close
+// them where a command starts, and standalone braces and parentheses.
+func blocks(code string, depth int) int {
+	start := true
+	for _, tok := range strings.Fields(strings.ReplaceAll(code, ";", " ; ")) {
+		if strings.HasPrefix(tok, "#") {
+			break
+		}
+		switch {
+		case tok == "{" || tok == "(":
+			depth++
+		case tok == "}" || tok == ")":
+			depth--
+		case start && (tok == "if" || tok == "case" || tok == "while" || tok == "until" || tok == "for" || tok == "select"):
+			depth++
+		case start && (tok == "fi" || tok == "esac" || tok == "done"):
+			depth--
+		}
+		switch tok {
+		case ";", "&&", "||", "&", "|", "!", "{", "(", "if", "then", "do", "else", "elif", "while", "until":
+			start = true
+		default:
+			start = false
 		}
 	}
-	if n == 1 && (exit < 0 || at < exit) {
+	return depth
+}
+
+// RCLocalUsual reports whether Backpocket may edit this rc.local.
+func RCLocalUsual(rc []byte) bool {
+	_, ok := readShape(splitLines(rc))
+	return ok
+}
+
+// HookState is "installed" when rc.local is one Backpocket can read and
+// holds the hook line exactly once, at top level and before the final exit
+// (so it runs), else "absent".
+func HookState(rc []byte) string {
+	lines := splitLines(rc)
+	if _, ok := readShape(lines); !ok {
+		return HookAbsent
+	}
+	n := 0
+	for _, l := range lines {
+		if isLine(l, HookLine) {
+			n++
+		}
+	}
+	if n == 1 {
 		return HookInstalled
 	}
 	return HookAbsent
@@ -103,32 +182,27 @@ func HasLegacyHook(rc []byte) bool {
 	return false
 }
 
-// withoutHooks drops every copy of the hook line and of the legacy line.
-func withoutHooks(lines []line) []line {
-	out := make([]line, 0, len(lines))
-	for _, l := range lines {
-		if !isLine(l, HookLine) && !isLine(l, LegacyHookLine) {
-			out = append(out, l)
-		}
-	}
-	return out
-}
+// errUnusual is the refusal to touch an rc.local Backpocket cannot read for sure.
+var errUnusual = fail("rclocal_unusual", "/etc/rc.local has an unusual shape (an exit that is not the last statement, a heredoc, a hook line inside a block, ...): it is left as it is")
 
-// AddHook returns rc with the hook line right before the first top-level
-// exit (at the end when there is none) and without the legacy line. Every
-// other line stays as it was; a file already in that shape comes back
-// unchanged.
-func AddHook(rc []byte) []byte {
+// AddHook returns rc with the hook line right before the final "exit 0" (at
+// the end when there is no exit) and without the legacy line. Every other
+// line stays as it was; a file already in that shape comes back unchanged.
+// An unusual file is refused.
+func AddHook(rc []byte) ([]byte, error) {
+	if !RCLocalUsual(rc) {
+		return nil, errUnusual
+	}
 	if HookState(rc) == HookInstalled && !HasLegacyHook(rc) {
-		return rc
+		return rc, nil
 	}
 	lines := withoutHooks(splitLines(rc))
+	sh, _ := readShape(lines)
 	end := "\n"
-	at := firstExit(lines)
+	at := sh.exit
 	if at >= 0 {
-		end = lines[at].end
-		if end == "" {
-			end = "\n"
+		if lines[at].end != "" {
+			end = lines[at].end
 		}
 	} else {
 		at = len(lines)
@@ -142,22 +216,42 @@ func AddHook(rc []byte) []byte {
 		}
 	}
 	lines = append(lines[:at], append([]line{{HookLine, end}}, lines[at:]...)...)
-	return joinLines(lines)
+	return joinLines(lines), nil
 }
 
-// RemoveHooks returns rc without the hook line and the legacy line.
-func RemoveHooks(rc []byte) []byte {
+// RemoveHooks returns rc without the hook line and the legacy line. An
+// unusual file is refused.
+func RemoveHooks(rc []byte) ([]byte, error) {
+	if !RCLocalUsual(rc) {
+		return nil, errUnusual
+	}
 	lines := splitLines(rc)
 	kept := withoutHooks(lines)
 	if len(kept) == len(lines) {
-		return rc
+		return rc, nil
 	}
-	return joinLines(kept)
+	return joinLines(kept), nil
 }
 
-// Hook runs "backpocket hook install|remove|status". install also clears
-// what keeps Backpocket from starting at boot (DISABLE, STOP and the boot
-// guard's count): installing the hook means "start it".
+// withoutHooks drops every copy of the hook line and of the legacy line
+// (readShape has made sure they stand alone at top level).
+func withoutHooks(lines []line) []line {
+	out := make([]line, 0, len(lines))
+	for _, l := range lines {
+		if !isHook(l) {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// startBlockers keep Backpocket from starting, or roll it back to a build a
+// reinstall replaced: hook install clears them, because installing the hook
+// means "start this build".
+var startBlockers = []string{layout.Disable, layout.Stop, layout.FailedBoots,
+	layout.PendingUpdate, layout.PendingFails, layout.RolledBack, layout.Binary + layout.Prev, layout.Launcher + layout.Prev}
+
+// Hook runs "backpocket hook install|remove|status".
 func (s System) Hook(action string) (HookResult, error) {
 	if action != "install" && action != "remove" && action != "status" {
 		return HookResult{}, fail("usage", "hook install|remove|status")
@@ -177,9 +271,12 @@ func (s System) Hook(action string) (HookResult, error) {
 	case "status":
 		return HookResult{Hook: HookState(rc)}, nil
 	case "install":
-		next = AddHook(rc)
+		next, err = AddHook(rc)
 	default:
-		next = RemoveHooks(rc)
+		next, err = RemoveHooks(rc)
+	}
+	if err != nil {
+		return HookResult{}, err
 	}
 	changed := !bytes.Equal(next, rc)
 	if changed {
@@ -189,9 +286,9 @@ func (s System) Hook(action string) (HookResult, error) {
 		s.logf("rc.local: hook %s", action)
 	}
 	if action == "install" {
-		for _, name := range []string{layout.Disable, layout.Stop, layout.FailedBoots} {
+		for _, name := range startBlockers {
 			if err := os.Remove(filepath.Join(s.Dir, name)); err == nil {
-				s.logf("removed %s: Backpocket starts at the next boot", name)
+				s.logf("removed %s: this build starts at the next boot", name)
 				changed = true
 			}
 		}
@@ -201,8 +298,9 @@ func (s System) Hook(action string) (HookResult, error) {
 
 // writeRCLocal keeps a copy of the old content in the Backpocket folder (if
 // backup), then replaces rc.local atomically: a temporary file next to it,
-// synced, renamed over it, the folder synced. The file keeps its mode. A
-// symlinked rc.local is written where it points.
+// synced, renamed over it, the folder synced. The file keeps its mode, and,
+// where restorecon is there (SELinux enforces on the U60 Pro's firmware),
+// its security label. A symlinked rc.local is written where it points.
 func (s System) writeRCLocal(old, next []byte, backup bool) error {
 	path, err := filepath.EvalSymlinks(s.RCLocal)
 	if err != nil {
@@ -222,6 +320,13 @@ func (s System) writeRCLocal(old, next []byte, backup bool) error {
 	}
 	if err := atomicfile.Write(path, next, st.Mode().Perm()); err != nil {
 		return fail("rclocal_write_failed", "%v", err)
+	}
+	if s.LookPath != nil && s.Runner != nil {
+		if restorecon, err := s.LookPath("restorecon"); err == nil {
+			if out, err := s.Runner.Run(restorecon, path); err != nil {
+				s.logf("restorecon %s: %v %s", path, err, out)
+			}
+		}
 	}
 	return nil
 }

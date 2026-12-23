@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,22 +61,43 @@ func withHook(rc string) string {
 	return strings.TrimSuffix(rc, "exit 0\n") + HookLine + "\nexit 0\n"
 }
 
+func mustAdd(t *testing.T, rc []byte) []byte {
+	t.Helper()
+	got, err := AddHook(rc)
+	if err != nil {
+		t.Fatalf("install on %q: %v", rc, err)
+	}
+	return got
+}
+
+func mustRemove(t *testing.T, rc []byte) []byte {
+	t.Helper()
+	got, err := RemoveHooks(rc)
+	if err != nil {
+		t.Fatalf("remove on %q: %v", rc, err)
+	}
+	return got
+}
+
 func TestHookOnTheStockFile(t *testing.T) {
 	for name, rc := range stockFiles(t) {
-		got := AddHook(rc)
+		if !RCLocalUsual(rc) {
+			t.Fatalf("%s: the stock file must be one Backpocket edits", name)
+		}
+		got := mustAdd(t, rc)
 		if want := withHook(string(rc)); string(got) != want {
 			t.Errorf("%s: install gave\n%s", name, got)
 		}
 		if HookState(rc) != HookAbsent || HookState(got) != HookInstalled {
 			t.Errorf("%s: states %s -> %s", name, HookState(rc), HookState(got))
 		}
-		if again := AddHook(got); !bytes.Equal(again, got) {
+		if again := mustAdd(t, got); !bytes.Equal(again, got) {
 			t.Errorf("%s: a second install changed the file", name)
 		}
-		if back := RemoveHooks(got); !bytes.Equal(back, rc) {
+		if back := mustRemove(t, got); !bytes.Equal(back, rc) {
 			t.Errorf("%s: remove did not give the original back:\n%s", name, back)
 		}
-		if again := RemoveHooks(rc); !bytes.Equal(again, rc) {
+		if again := mustRemove(t, rc); !bytes.Equal(again, rc) {
 			t.Errorf("%s: removing an absent hook changed the file", name)
 		}
 	}
@@ -86,16 +109,16 @@ func TestHookReplacesTheLegacyLine(t *testing.T) {
 	if !HasLegacyHook([]byte(old)) || HookState([]byte(old)) != HookAbsent {
 		t.Fatal("the legacy line is not recognised")
 	}
-	got := AddHook([]byte(old))
+	got := mustAdd(t, []byte(old))
 	if string(got) != withHook(stockLike) || HasLegacyHook(got) {
 		t.Errorf("install over the legacy line:\n%s", got)
 	}
-	// The legacy line with an indent and both lines twice: all of them go, ours comes back once.
+	// The legacy line with an indent and both lines twice, all at top level: all of them go, ours comes back once.
 	messy := "  " + LegacyHookLine + "\n" + HookLine + "\n" + stockLike[:len(stockLike)-len("exit 0\n")] + HookLine + "\nexit 0\n"
-	if got := AddHook([]byte(messy)); string(got) != withHook(stockLike) {
+	if got := mustAdd(t, []byte(messy)); string(got) != withHook(stockLike) {
 		t.Errorf("messy file:\n%s", got)
 	}
-	if got := RemoveHooks([]byte(messy)); string(got) != stockLike {
+	if got := mustRemove(t, []byte(messy)); string(got) != stockLike {
 		t.Errorf("remove from the messy file:\n%s", got)
 	}
 }
@@ -107,22 +130,71 @@ func TestHookWithoutExit(t *testing.T) {
 		{"empty", "", HookLine + "\n"},
 		{"windows line ends", "echo one\r\nexit 0\r\n", "echo one\r\n" + HookLine + "\r\nexit 0\r\n"},
 		{"exit without newline", "echo one\nexit 0", "echo one\n" + HookLine + "\nexit 0"},
-		// Only a top-level exit counts: the indented one is inside an if.
-		{"indented exit", "if [ -f /x ]; then\n\texit 0\nfi\necho end\n", "if [ -f /x ]; then\n\texit 0\nfi\necho end\n" + HookLine + "\n"},
-		// Lines after the first top-level exit never run: the hook goes before it.
-		{"two exits", "a\nexit 0\nb\nexit 0\n", "a\n" + HookLine + "\nexit 0\nb\nexit 0\n"},
-		{"dead hook after the exit", "a\nexit 0\n" + HookLine + "\n", "a\n" + HookLine + "\nexit 0\n"},
+		{"spaces after the exit", "echo one\nexit 0  \n\n# end\n", "echo one\n" + HookLine + "\nexit 0  \n\n# end\n"},
+		{"blocks before the exit", "if [ -f /x ]; then\n\techo x\nfi\nfor i in 1 2; do echo $i; done\nexit 0\n",
+			"if [ -f /x ]; then\n\techo x\nfi\nfor i in 1 2; do echo $i; done\n" + HookLine + "\nexit 0\n"},
 	} {
-		got := AddHook([]byte(c.rc))
+		got := mustAdd(t, []byte(c.rc))
 		if string(got) != c.want || HookState(got) != HookInstalled {
 			t.Errorf("%s: got %q, want %q", c.name, got, c.want)
 		}
-		if again := AddHook(got); !bytes.Equal(again, got) {
+		if again := mustAdd(t, got); !bytes.Equal(again, got) {
 			t.Errorf("%s: not idempotent", c.name)
 		}
 	}
-	if HookState([]byte("a\nexit 0\n"+HookLine+"\n")) != HookAbsent {
-		t.Error("a hook after the exit never runs: it must count as absent")
+}
+
+// Review finding 8: anything but a final top-level "exit 0" (or no exit at
+// all), with Backpocket's lines standing alone at top level, is refused and
+// left exactly as it is.
+func TestHookRefusesUnusualFiles(t *testing.T) {
+	for name, rc := range map[string]string{
+		"an indented final exit":       "echo one\n  exit 0\n",
+		"exit in an if body":           "if [ -f /x ]; then\n\texit 0\nfi\nexit 0\n",
+		"exit in a function":           "stop() {\n\texit 1\n}\nexit 0\n",
+		"exit in a one-line if":        "[ -f /x ] && exit 0\nexit 0\n",
+		"two exits":                    "a\nexit 0\nb\nexit 0\n",
+		"code after the final exit":    "a\nexit 0\n" + HookLine + "\n",
+		"another exit code":            "a\nexit 1\n",
+		"a comment after the exit":     "a\nexit 0 # done\n",
+		"a heredoc":                    "cat <<EOF >/tmp/x\nexit 0\nEOF\nexit 0\n",
+		"the legacy line inside an if": "if [ -f /y ]; then\n" + LegacyHookLine + "\nfi\nexit 0\n",
+		"our line inside an if":        "if [ -f /y ]; then\n\t" + HookLine + "\nfi\nexit 0\n",
+		"our line in a function":       "start() {\n" + HookLine + "\n}\nstart\nexit 0\n",
+		"an unclosed if":               "if [ -f /x ]; then\n\techo x\nexit 0\n",
+		"a string over two lines":      "echo \"one\ntwo\"\nexit 0\n",
+		"a line that goes on":          "echo one \\\n  two\nexit 0\n",
+	} {
+		if RCLocalUsual([]byte(rc)) {
+			t.Errorf("%s: taken as usual", name)
+			continue
+		}
+		for action, f := range map[string]func([]byte) ([]byte, error){"install": AddHook, "remove": RemoveHooks} {
+			var e *Error
+			if got, err := f([]byte(rc)); !errors.As(err, &e) || e.Code != "rclocal_unusual" || got != nil {
+				t.Errorf("%s: %s gave %q, %v", name, action, got, err)
+			}
+		}
+		if HookState([]byte(rc)) != HookAbsent {
+			t.Errorf("%s: an unusual file must read as absent", name)
+		}
+	}
+	// Through the command: refused, the file untouched, nothing cleared.
+	s := fsRoot(t)
+	weird := "if [ -f /x ]; then\n\texit 0\nfi\nexit 0\n"
+	write(t, s.RCLocal, weird, 0o644)
+	write(t, filepath.Join(s.Dir, layout.Disable), "x\n", 0o644)
+	var e *Error
+	for _, action := range []string{"install", "remove"} {
+		if _, err := s.Hook(action); !errors.As(err, &e) || e.Code != "rclocal_unusual" {
+			t.Errorf("hook %s: %v", action, err)
+		}
+	}
+	if read(t, s.RCLocal) != weird || !exists(filepath.Join(s.Dir, layout.Disable)) || exists(filepath.Join(s.Dir, layout.RCLocalBackup)) {
+		t.Error("a refused hook command changed something")
+	}
+	if res, err := s.Hook("status"); err != nil || res.Hook != HookAbsent {
+		t.Errorf("status: %+v %v", res, err)
 	}
 }
 
@@ -191,14 +263,17 @@ func TestHookCommand(t *testing.T) {
 	if res, err := s.Hook("install"); err != nil || res != (HookResult{Hook: HookInstalled}) {
 		t.Errorf("second install: %+v %v", res, err)
 	}
-	// Install also clears what keeps Backpocket from starting.
-	for _, name := range []string{layout.Disable, layout.Stop, layout.FailedBoots} {
+	// Install also clears what keeps Backpocket from starting, and an update's leftovers: a reinstall over an
+	// unconfirmed update must not be rolled back to that update's .prev (review finding 13).
+	cleared := []string{layout.Disable, layout.Stop, layout.FailedBoots, layout.PendingUpdate, layout.PendingFails,
+		layout.RolledBack, layout.Binary + layout.Prev, layout.Launcher + layout.Prev}
+	for _, name := range cleared {
 		write(t, filepath.Join(s.Dir, name), "x\n", 0o644)
 	}
 	if res, err := s.Hook("install"); err != nil || res != (HookResult{Hook: HookInstalled, Changed: true}) {
 		t.Errorf("install over DISABLE: %+v %v", res, err)
 	}
-	for _, name := range []string{layout.Disable, layout.Stop, layout.FailedBoots} {
+	for _, name := range cleared {
 		if exists(filepath.Join(s.Dir, name)) {
 			t.Errorf("%s left after install", name)
 		}
@@ -244,5 +319,30 @@ func TestHookCommandEdges(t *testing.T) {
 	}
 	if got := read(t, real); got != HookLine+"\nexit 0\n" {
 		t.Errorf("target: %q", got)
+	}
+}
+
+// Review finding 14: SELinux enforces on B02, and the rename gives rc.local a
+// new inode, so its label is restored after every write where restorecon is.
+func TestRCLocalLabelIsRestored(t *testing.T) {
+	f := newFakeSys(t)
+	write(t, f.s.RCLocal, stockLike, 0o644)
+	if _, err := f.s.Hook("install"); err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.EvalSymlinks(f.s.RCLocal) // the file itself is relabelled
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.r.Calls, "/usr/sbin/restorecon "+real) {
+		t.Errorf("no restorecon after the write: %q", f.r.Calls)
+	}
+	f.r.Calls = nil
+	f.s.LookPath = func(file string) (string, error) { return "", exec.ErrNotFound } // a firmware without it
+	if _, err := f.s.Hook("remove"); err != nil {
+		t.Fatalf("remove without restorecon: %v", err)
+	}
+	if len(f.r.Calls) != 0 {
+		t.Errorf("calls without restorecon: %q", f.r.Calls)
 	}
 }

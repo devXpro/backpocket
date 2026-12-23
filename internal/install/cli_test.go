@@ -85,3 +85,21 @@ func TestCommandContract(t *testing.T) {
 		}
 	}
 }
+
+func TestCommandContractRefusesAnUnusualRCLocal(t *testing.T) {
+	f := newFakeSys(t)
+	weird := "if [ -f /x ]; then\n\texit 0\nfi\nexit 0\n"
+	write(t, f.s.RCLocal, weird, 0o644)
+	for _, args := range [][]string{{"hook", "install"}, {"hook", "remove"}} {
+		code, v := run(t, f.s, args...)
+		if code != 1 || v["error"] != "rclocal_unusual" || v["message"] == "" {
+			t.Errorf("%v: %d %v", args, code, v)
+		}
+	}
+	if code, v := run(t, f.s, "hook", "status"); code != 0 || v["hook"] != "absent" {
+		t.Errorf("status: %d %v", code, v)
+	}
+	if read(t, f.s.RCLocal) != weird {
+		t.Error("rc.local changed")
+	}
+}

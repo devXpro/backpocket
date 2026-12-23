@@ -52,15 +52,21 @@ func (s System) Migrate() (MigrateResult, error) {
 	if s.running(s.Dir, layout.Binary) {
 		return res, fail("backpocket_running", "Backpocket is running from %s; migrate runs before its first start", s.Dir)
 	}
+	// The hook install that follows would refuse an unusual rc.local, and the old install would be gone: refuse
+	// now, while nothing has changed.
+	if rc, err := os.ReadFile(s.RCLocal); err == nil && !RCLocalUsual(rc) {
+		return res, errUnusual
+	}
+	// DISABLE stops the old launcher. Ours says so in its first words, so a later run puts the old install back
+	// on a failure even after a run that was cut short; the owner's own DISABLE stays.
 	disable := filepath.Join(s.OldDir, layout.Disable)
-	hadDisable := exists(disable)
-	if !hadDisable {
-		if err := os.WriteFile(disable, []byte("migrating to "+s.Dir+"\n"), 0o644); err != nil {
+	if !exists(disable) {
+		if err := os.WriteFile(disable, []byte(migratingNote+s.Dir+"\n"), 0o644); err != nil {
 			return res, fail("stop_failed", "cannot stop the old launcher: %v", err)
 		}
 	}
 	undo := func() {
-		if !hadDisable {
+		if b, err := os.ReadFile(disable); err == nil && strings.HasPrefix(string(b), migratingNote) {
 			_ = os.Remove(disable)
 		}
 	}
@@ -75,11 +81,15 @@ func (s System) Migrate() (MigrateResult, error) {
 	}
 	s.logf("migrate: copied %d items from %s", len(items), s.OldDir)
 	if rc, err := os.ReadFile(s.RCLocal); err == nil {
-		if next := removeLegacyHook(rc); !bytes.Equal(next, rc) {
-			if err := s.writeRCLocal(rc, next, true); err != nil {
-				undo()
-				return res, err
-			}
+		next, err := removeLegacyHook(rc)
+		if err == nil && !bytes.Equal(next, rc) {
+			err = s.writeRCLocal(rc, next, true)
+		}
+		if err != nil {
+			undo()
+			return res, err
+		}
+		if !bytes.Equal(next, rc) {
 			s.logf("migrate: removed the old hook line")
 		}
 	}
@@ -91,7 +101,14 @@ func (s System) Migrate() (MigrateResult, error) {
 	return res, nil
 }
 
-func removeLegacyHook(rc []byte) []byte {
+// migratingNote starts the DISABLE migrate writes into the old folder.
+const migratingNote = "migrating to "
+
+// removeLegacyHook drops the old line, which must stand alone at top level.
+func removeLegacyHook(rc []byte) ([]byte, error) {
+	if !RCLocalUsual(rc) {
+		return nil, errUnusual
+	}
 	lines := splitLines(rc)
 	kept := make([]line, 0, len(lines))
 	for _, l := range lines {
@@ -100,9 +117,9 @@ func removeLegacyHook(rc []byte) []byte {
 		}
 	}
 	if len(kept) == len(lines) {
-		return rc
+		return rc, nil
 	}
-	return joinLines(kept)
+	return joinLines(kept), nil
 }
 
 // copyState copies the old state files and the profiles, each atomically and

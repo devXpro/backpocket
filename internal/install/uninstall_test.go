@@ -115,3 +115,38 @@ func TestTeardownLeavesAStockRouterAlone(t *testing.T) {
 		t.Error("the accelerator belongs to the firmware here: it must stay as it is")
 	}
 }
+
+// Review finding 8: an unusual rc.local does not stop an uninstall. It stays
+// as it is: its line does nothing once the folder is gone.
+func TestUninstallLeavesAnUnusualRCLocalAlone(t *testing.T) {
+	f := newFakeSys(t)
+	write(t, filepath.Join(f.s.Dir, layout.Binary), "binary", 0o755)
+	weird := "if [ -f /x ]; then\n\t" + HookLine + "\nfi\nexit 0\n"
+	write(t, f.s.RCLocal, weird, 0o644)
+	res, err := f.s.Uninstall()
+	if err != nil || !slices.Equal(res.Removed, []string{f.s.Dir}) {
+		t.Fatalf("uninstall: %+v %v", res, err)
+	}
+	if read(t, f.s.RCLocal) != weird {
+		t.Error("an unusual rc.local was changed")
+	}
+}
+
+// Review finding 10: Unhook is what the page's Remove waits for: STOP and the
+// hook removal are done when it returns.
+func TestUnhookWritesStopAndRemovesTheHook(t *testing.T) {
+	f := newFakeSys(t)
+	write(t, filepath.Join(f.s.Dir, layout.Binary), "binary", 0o755)
+	write(t, f.s.RCLocal, withHook(stockLike), 0o644)
+	changed, err := f.s.Unhook()
+	if err != nil || !changed || !exists(filepath.Join(f.s.Dir, layout.Stop)) || read(t, f.s.RCLocal) != stockLike {
+		t.Errorf("unhook: %v %v, rc.local:\n%s", changed, err, read(t, f.s.RCLocal))
+	}
+	if len(f.signals) != 0 || !exists(f.s.Dir) {
+		t.Error("Unhook must not stop or remove anything yet")
+	}
+	// Twice: nothing more to do.
+	if changed, err := f.s.Unhook(); err != nil || changed {
+		t.Errorf("second unhook: %v %v", changed, err)
+	}
+}

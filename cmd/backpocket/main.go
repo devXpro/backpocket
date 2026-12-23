@@ -327,7 +327,13 @@ func setupSystem(d *daemon.Daemon, dir, version, commit string, logger *log.Logg
 			return install.HookState(rc)
 		},
 		RouterUptime: routerUptime,
-		Uninstall:    func() { leave("uninstall") },
+		Uninstall: func() error {
+			if _, err := install.Real(timeoutRunner{timeout: 10 * time.Second}, logger).Unhook(); err != nil {
+				return err
+			}
+			leave("uninstall")
+			return nil
+		},
 	}
 	return u, nil
 }

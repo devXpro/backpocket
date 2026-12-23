@@ -105,3 +105,12 @@ func TestSelfCheckWithoutTheBasics(t *testing.T) {
 		t.Errorf("conflicts: %q", r.Conflicts)
 	}
 }
+
+func TestSelfCheckReportsAnUnusualRCLocal(t *testing.T) {
+	f := newFakeSys(t)
+	write(t, f.s.RCLocal, "if [ -f /x ]; then\n\texit 0\nfi\nexit 0\n", 0o644)
+	r := f.s.SelfCheck()
+	if !slices.Contains(r.Problems, "rclocal_unusual") || r.RCLocal.Hook != HookAbsent {
+		t.Errorf("problems %q, hook %s", r.Problems, r.RCLocal.Hook)
+	}
+}

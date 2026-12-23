@@ -169,3 +169,47 @@ func TestMigrateEdges(t *testing.T) {
 		t.Errorf("signals %q", f.signals)
 	}
 }
+
+// Review finding 9: a run cut short leaves migrate's own DISABLE behind; a
+// later run that fails must still take it away, so the old install starts
+// again at the next boot. The owner's own DISABLE stays.
+func TestMigrateFailureAfterACutShortRunPutsTheOldInstallBack(t *testing.T) {
+	for _, c := range []struct {
+		name, disable string
+		kept          bool
+	}{
+		{"a DISABLE an earlier migrate left", "migrating to /data/backpocket\n", false},
+		{"the owner's DISABLE", "", true},
+	} {
+		f := newFakeSys(t)
+		oldInstall(f)
+		write(t, filepath.Join(f.s.OldDir, layout.Disable), c.disable, 0o644)
+		if err := os.MkdirAll(filepath.Join(f.s.Dir, "state.json", "x"), 0o755); err != nil { // the copy fails
+			t.Fatal(err)
+		}
+		var e *Error
+		if _, err := f.s.Migrate(); !errors.As(err, &e) || e.Code != "copy_failed" {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if got := exists(filepath.Join(f.s.OldDir, layout.Disable)); got != c.kept {
+			t.Errorf("%s: DISABLE kept %v, want %v", c.name, got, c.kept)
+		}
+	}
+}
+
+// Review finding 8: migrate refuses an unusual rc.local before it stops or
+// changes anything (the hook install after it would refuse anyway, and the
+// old install would be gone).
+func TestMigrateRefusesAnUnusualRCLocalFirst(t *testing.T) {
+	f := newFakeSys(t)
+	oldInstall(f)
+	weird := "if [ -f /x ]; then\n" + LegacyHookLine + "\nfi\nexit 0\n"
+	write(t, f.s.RCLocal, weird, 0o644)
+	var e *Error
+	if _, err := f.s.Migrate(); !errors.As(err, &e) || e.Code != "rclocal_unusual" {
+		t.Fatalf("migrate: %v", err)
+	}
+	if len(f.signals) != 0 || exists(filepath.Join(f.s.OldDir, layout.Disable)) || exists(f.s.Dir) || read(t, f.s.RCLocal) != weird {
+		t.Errorf("a refused migrate changed something: signals %q", f.signals)
+	}
+}

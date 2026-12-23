@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/devXpro/backpocket/internal/device"
+	"github.com/devXpro/backpocket/internal/install"
 	"github.com/devXpro/backpocket/internal/update"
 )
 
@@ -71,7 +72,7 @@ func withSystem(t *testing.T) (*env, *fakeUpdater, *int) {
 		Device:       func() device.Info { return device.Info{Model: "MU5250", Firmware: "BD_STDPLMU5250V1.0.0B02"} },
 		Hook:         func() string { return "installed" },
 		RouterUptime: func() int64 { return 3600 },
-		Uninstall:    func() { removed++ },
+		Uninstall:    func() error { removed++; return nil },
 	}
 	return e, u, &removed
 }
@@ -180,6 +181,11 @@ func TestSystemUninstallAsksForThePasswordAgain(t *testing.T) {
 	if strings.Contains(e.logs.String(), "s3cret") {
 		t.Error("the password reached the log")
 	}
+	// Review finding 10: the page hears about a failure instead of a 202 before the work.
+	e.d.System.Uninstall = func() error { return &install.Error{Code: "rclocal_write_failed", Message: "read-only file system"} }
+	wantError(t, e.json(http.MethodPost, "/api/v1/system/uninstall", map[string]string{"password": "s3cret"}), http.StatusInternalServerError, "rclocal_write_failed")
+	e.d.System.Uninstall = func() error { return &install.Error{Code: "stop_failed", Message: "no room for STOP"} }
+	wantError(t, e.json(http.MethodPost, "/api/v1/system/uninstall", map[string]string{"password": "s3cret"}), http.StatusInternalServerError, "stop_failed")
 }
 
 func TestPageHasTheSystemSection(t *testing.T) {

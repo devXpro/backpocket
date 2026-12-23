@@ -9,6 +9,7 @@ import (
 
 	"github.com/devXpro/backpocket/internal/auth"
 	"github.com/devXpro/backpocket/internal/device"
+	"github.com/devXpro/backpocket/internal/install"
 	"github.com/devXpro/backpocket/internal/update"
 )
 
@@ -30,7 +31,7 @@ type System struct {
 	Device          func() device.Info // model and firmware (ubus)
 	Hook            func() string      // the rc.local hook: installed | absent
 	RouterUptime    func() int64       // seconds since the router booted
-	Uninstall       func()             // stops and removes Backpocket; the daemon exits afterwards
+	Uninstall       func() error       // writes STOP and removes the hook now; the rest after the answer, then the daemon exits
 }
 
 // SystemView is GET /api/v1/system.
@@ -128,8 +129,9 @@ func (d *Daemon) putSettings(w http.ResponseWriter, r *http.Request) {
 }
 
 // uninstall removes Backpocket after the owner gives the admin password
-// again. It answers first; then the daemon stops, undoes its changes,
-// removes the hook and its folder, and exits.
+// again. It answers once STOP is written and the hook is gone, or with the
+// error that kept them from happening; after the answer the daemon stops,
+// undoes its changes, removes its folder and exits.
 func (d *Daemon) uninstall(w http.ResponseWriter, r *http.Request) {
 	if d.systemOff(w) || !d.csrfOK(w, r) || !d.authed(w, r) {
 		return
@@ -145,8 +147,17 @@ func (d *Daemon) uninstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Log.Printf("uninstall: requested from %s", r.RemoteAddr)
+	if err := d.System.Uninstall(); err != nil { // STOP and the hook removal, before any answer
+		d.Log.Printf("uninstall: %v", err)
+		var e *install.Error
+		if errors.As(err, &e) {
+			writeError(w, http.StatusInternalServerError, e.Code, e.Message)
+		} else {
+			writeError(w, http.StatusInternalServerError, "internal", err.Error())
+		}
+		return
+	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
-	d.System.Uninstall()
 }
 
 // checkPassword checks the admin password with the router's own login and

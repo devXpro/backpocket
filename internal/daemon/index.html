@@ -674,6 +674,9 @@ Object.assign(messages, {
   no_update: "There is no update to install. Check for Updates first.",
   version_changed: "Another version is available now. Check again.",
   needs_setup: "This update changes the launcher: install it with Backpocket Setup.",
+  stop_failed: "Backpocket could not stop itself. Nothing was removed. Try again, or use Backpocket Setup.",
+  rclocal_write_failed: "Backpocket could not remove its start-up line. Try again, or use Backpocket Setup.",
+  rclocal_unreadable: "Backpocket could not read the router's start-up file. Try again, or use Backpocket Setup.",
 });
 $("scheck").addEventListener("click", () => systemCall("POST", "/api/v1/system/update/check", {}));
 $("sinstall").addEventListener("click", () => {
@@ -700,7 +703,7 @@ $("rmbtn").addEventListener("click", async () => {
     }
     if (r.status === 401 && (await r.clone().json().catch(() => ({}))).code === "login_required") { show("login"); return; }
     const v = await r.json().catch(() => ({}));
-    alert(r.status === 401 ? "Wrong password" : r.status === 429 ? "Too many attempts. Try again in " + v.retry_after_s + " s." : (v.error || "Request failed"));
+    alert(r.status === 401 ? "Wrong password" : r.status === 429 ? "Too many attempts. Try again in " + v.retry_after_s + " s." : (messages[v.code] || v.error || "Request failed"));
   } catch (e) { alert("Request failed"); }
   finally { $("rmbtn").disabled = false; }
 });

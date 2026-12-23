@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/devXpro/backpocket/internal/fakerouter"
+	"github.com/devXpro/backpocket/internal/layout"
 )
 
 // fakeSys is a router for the install commands: folders in a temp dir, a
@@ -85,4 +87,22 @@ func (f *fakeSys) spawn(pid int, argv ...string) *fakeProc {
 	f.procs[pid] = p
 	write(f.t, filepath.Join(f.s.Proc, strconv.Itoa(pid), "cmdline"), strings.Join(argv, "\x00")+"\x00", 0o644)
 	return p
+}
+
+// Review finding 11: after 30 s the pid may belong to another process; it is
+// killed only while its command line is still our daemon's.
+func TestStopNeverKillsAReusedPid(t *testing.T) {
+	f := newFakeSys(t)
+	write(t, filepath.Join(f.s.Dir, layout.Binary), "binary", 0o755)
+	daemon := f.spawn(6000, filepath.Join(f.s.Dir, layout.Binary), "serve", "-dir", f.s.Dir)
+	daemon.stubborn = true
+	f.s.Sleep = func(time.Duration) { // while we wait, the daemon dies and its pid goes to something else
+		write(f.t, filepath.Join(f.s.Proc, "6000", "cmdline"), "/usr/sbin/dnsmasq\x00", 0o644)
+	}
+	if err := f.s.stopInstall(f.s.Dir, layout.Binary); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if !slices.Equal(f.signals, []string{"TERM 6000"}) {
+		t.Errorf("signals %q: the reused pid must not be killed", f.signals)
+	}
 }

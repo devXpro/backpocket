@@ -127,6 +127,9 @@ func (s System) SelfCheck() Report {
 		if !r.RCLocal.Writable {
 			problem("rclocal_readonly")
 		}
+		if !RCLocalUsual(rc) {
+			problem("rclocal_unusual")
+		}
 	} else {
 		problem("rclocal_missing")
 	}

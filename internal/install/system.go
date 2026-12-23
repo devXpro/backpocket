@@ -202,25 +202,35 @@ func (s System) stopInstall(dir, bin string) error {
 		s.logf("stopping daemon %d (%s)", pid, dir)
 		_ = s.Signal(pid, syscall.SIGTERM)
 	}
-	if s.waitGone(pids, 30*time.Second) {
+	// A pid counts only while it is still our daemon: after 30 s it may belong to another process.
+	match := isDaemon(filepath.Join(dir, bin))
+	ours := func(pid int) bool {
+		if !s.Alive(pid) {
+			return false
+		}
+		argv := s.argv(pid)
+		return argv != nil && match(argv)
+	}
+	if s.waitGone(pids, ours, 30*time.Second) {
 		return nil
 	}
 	for _, pid := range pids {
-		if s.Alive(pid) {
+		if ours(pid) {
 			s.logf("daemon %d ignored SIGTERM, killing it", pid)
 			_ = s.Signal(pid, syscall.SIGKILL)
 		}
 	}
-	if s.waitGone(pids, 5*time.Second) {
+	if s.waitGone(pids, ours, 5*time.Second) {
 		return nil
 	}
 	return fail("stop_failed", "the daemon in %s does not stop", dir)
 }
 
-func (s System) waitGone(pids []int, limit time.Duration) bool {
+// waitGone waits until none of pids is running as ours says, at most limit.
+func (s System) waitGone(pids []int, ours func(int) bool, limit time.Duration) bool {
 	const step = 100 * time.Millisecond
 	for waited := time.Duration(0); ; waited += step {
-		if !slices.ContainsFunc(pids, s.Alive) {
+		if !slices.ContainsFunc(pids, ours) {
 			return true
 		}
 		if waited >= limit {
