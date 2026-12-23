@@ -177,7 +177,7 @@ func serve(cfg tunnel.Config, profilePath, statePath, pidPath, listen string, in
 func setupClients(d *daemon.Daemon, dir string, logger *log.Logger, dryRun bool) {
 	runner := timeoutRunner{timeout: 10 * time.Second}
 	tr := &clients.Tracker{Runner: runner, Path: filepath.Join(dir, "clients.json"), ARPPath: "/proc/net/arp",
-		Now: time.Now, Log: logger}
+		SysNet: "/sys/class/net", Now: time.Now, Log: logger}
 	tr.Load()
 	sh := &shaper.Shaper{Runner: runner, Log: logger, StatePath: filepath.Join(dir, "shaper.json"),
 		Limits: tr.Limits, Ifaces: tr.Ifaces, TunnelOn: d.TunnelOn, Probe: shaper.ProbeDNS, Sleep: time.Sleep, DryRun: dryRun}
@@ -267,7 +267,9 @@ type timeoutRunner struct{ timeout time.Duration }
 func (r timeoutRunner) Run(name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
+	cmd := exec.CommandContext(ctx, name, args...)
+	cmd.WaitDelay = time.Second // a grandchild holding the output pipe open cannot block us past the timeout
+	out, err := cmd.CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }
 
