@@ -287,6 +287,10 @@ func (w *World) ubusShell(words []string) (string, int, func()) {
 		if args["config"] == "zwrt_zte_dm" && args["section"] == "dm_update" {
 			return jsonOut(map[string]any{"values": map[string]any{"dm_update_mode": w.AutoUpdate}}), 0, nil
 		}
+		if args["config"] == "zwrt_common_info" && args["section"] == "common_config" {
+			return jsonOut(map[string]any{"values": map[string]any{"model_name": w.Model,
+				"integrate_version": w.Firmware, "wa_inner_version": "BD_" + strings.ReplaceAll(w.Firmware, "_", "")}}), 0, nil
+		}
 	case "zwrt_zte_dm set_update_mode":
 		mode, _ := args["dm_update_mode"].(string)
 		if mode != "0" && mode != "1" {
@@ -349,6 +353,7 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 		changed := w.Hook != "installed"
 		w.Hook = "installed"
 		w.Files["/data/backpocket/rc.local.bak"] = w.Files["/etc/rc.local"]
+		w.rcEdit(true)
 		// Installing the hook lifts the boot guard and a stop; --fresh (new
 		// files were just placed) also clears the update leftovers.
 		drop := []string{"DISABLE", "STOP", "failed-boots"}
@@ -368,6 +373,7 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 		}
 		changed := w.Hook != "absent"
 		w.Hook = "absent"
+		w.rcEdit(false)
 		return jsonOut(map[string]any{"hook": "absent", "changed": changed}), 0, nil
 	case "migrate":
 		if !w.exists("/data/homenet") {
@@ -387,6 +393,8 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 		}
 		sort.Strings(items)
 		w.remove("/data/homenet")
+		w.Files["/data/backpocket/rc.local.bak"] = w.Files["/etc/rc.local"]
+		w.rcEdit(w.Hook == "installed")
 		if w.Hook == "legacy" {
 			w.Hook = "absent"
 		}
@@ -406,6 +414,7 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 		case w.Hook != "absent":
 			out["removed"] = append([]string{"hook"}, removed...)
 			w.Hook = "absent"
+			w.rcEdit(false)
 		}
 		return jsonOut(out), 0, nil
 	}

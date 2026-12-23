@@ -74,14 +74,26 @@ func (e *Engine) connect(ctx context.Context, op string, r *Router, t Target) (*
 	if err != nil {
 		return nil, fail("err.adb_start", err)
 	}
-	if err := s.setUSB(ctx, "debug"); err != nil {
-		if errors.Is(err, stock.ErrNotOffered) {
-			return nil, s.notOffered(ctx)
+	if s.usbMode == "debug" {
+		// USB debugging was already on before Setup (left on earlier), so the
+		// router may be attached already and never appear as a new device.
+		// Use it when it says it is this router; else wait for it as usual.
+		// Setup didn't switch the port, so it leaves it as it found it.
+		e.setBusy(true)
+		if serial := s.attachedRouter(ctx, tool); serial != "" {
+			s.serial = serial
+			return s, nil
 		}
-		return nil, fail("err.router_api", err)
+	} else {
+		if err := s.setUSB(ctx, "debug"); err != nil {
+			if errors.Is(err, stock.ErrNotOffered) {
+				return nil, s.notOffered(ctx)
+			}
+			return nil, fail("err.router_api", err)
+		}
+		s.debugOn = true
+		e.setBusy(true)
 	}
-	s.debugOn = true
-	e.setBusy(true)
 	for {
 		wctx, cancel := context.WithCancel(ctx)
 		e.show(screen{Name: "connecting"}, cancel)
@@ -201,21 +213,20 @@ func (s *session) setUSB(ctx context.Context, mode string) error {
 // switch ("user" on B02): over the network first, else over adb with the
 // same stock call. A reboot does the same.
 func (s *session) restoreUSB(ctx context.Context) {
-	if !s.debugOn {
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	mode := s.usbMode
-	if mode == "" {
-		mode = stock.NormalUSBMode
-	}
-	args, _ := json.Marshal(map[string]string{"mode": mode})
-	if err := s.setUSB(ctx, mode); err == nil {
-		s.debugOn = false
-	} else if s.serial != "" {
-		if _, err := s.ubus(ctx, "zwrt_bsp.usb", "set", string(args)); err == nil || errors.Is(err, adb.ErrLost) {
+	if s.debugOn {
+		mode := s.usbMode
+		if mode == "" {
+			mode = stock.NormalUSBMode
+		}
+		args, _ := json.Marshal(map[string]string{"mode": mode})
+		if err := s.setUSB(ctx, mode); err == nil {
 			s.debugOn = false
+		} else if s.serial != "" {
+			if _, err := s.ubus(ctx, "zwrt_bsp.usb", "set", string(args)); err == nil || errors.Is(err, adb.ErrLost) {
+				s.debugOn = false
+			}
 		}
 	}
 	s.stock.Logout(ctx)
@@ -225,7 +236,7 @@ func (s *session) restoreUSB(ctx context.Context) {
 // finish ends an operation that didn't reboot the router: USB back to
 // normal, the admin session closed, the password dropped.
 func (s *session) finish(ctx context.Context) {
-	if s.serial != "" && s.debugOn {
+	if s.serial != "" {
 		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 		_, _ = s.sh(cctx, "rm -rf "+stageDir)
 		cancel()
@@ -268,4 +279,45 @@ func (e *Engine) driverStep(ctx context.Context) error {
 			return errBack
 		}
 	}
+}
+
+// attachedRouter looks among the devices adb already sees for this router:
+// a read-only "ubus call uci get" of the same section the glance read, with
+// the same model and firmware. It returns "" unless exactly one matches.
+func (s *session) attachedRouter(ctx context.Context, tool adb.Tool) string {
+	devs, err := tool.Devices(ctx)
+	if err != nil {
+		return ""
+	}
+	var found []string
+	for _, d := range devs {
+		if d.State != "device" {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		res, err := tool.Shell(cctx, d.Serial,
+			"ubus call uci get "+adb.Quote(`{"config":"zwrt_common_info","section":"common_config"}`))
+		cancel()
+		if err != nil || res.Code != 0 {
+			continue
+		}
+		var v struct {
+			Values map[string]any `json:"values"`
+		}
+		if decodeJSON(res.Out, &v) != nil {
+			continue
+		}
+		model, _ := v.Values["model_name"].(string)
+		fw, _ := v.Values["integrate_version"].(string)
+		if fw == "" {
+			fw, _ = v.Values["wa_inner_version"].(string)
+		}
+		if model == s.r.Model && stock.FirmwareKey(fw) == stock.FirmwareKey(s.r.Firmware) {
+			found = append(found, d.Serial)
+		}
+	}
+	if len(found) != 1 {
+		return ""
+	}
+	return found[0]
 }

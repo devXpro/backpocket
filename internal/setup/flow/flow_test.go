@@ -750,3 +750,61 @@ func TestUninstallReportsHookLeft(t *testing.T) {
 	}
 	h.usbNormal()
 }
+
+// The owner's rc.local: the legacy line with its comment, right before
+// "exit 0". After the migrate only Backpocket's line is there, in its place.
+func TestMigrateRewritesTheOwnersRCLocal(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) { w.InstallLegacy() })
+	before, _ := h.file("/etc/rc.local")
+	if !strings.Contains(before, fakeworld.LegacyLine+"\nexit 0\n") {
+		t.Fatalf("fake rc.local:\n%s", before)
+	}
+	h.connect("update")
+	h.answer(h.expect("ready"), "install", withOption("autoUpdatesOff", true))
+	h.expect("done")
+	after, _ := h.file("/etc/rc.local")
+	if strings.Contains(after, "/data/homenet") || !strings.HasSuffix(after, fakeworld.HookLine+"\nexit 0\n") {
+		t.Fatalf("rc.local after the migrate:\n%s", after)
+	}
+}
+
+// USB debugging was left on before Setup started: the router is attached
+// already and never shows up as a new device. Setup finds it by asking it
+// (a phone plugged in too is ignored) and never touches the port's mode.
+func TestDebugAlreadyOn(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) {
+		w.USBMode = "debug" // NormalMode stays "user": the reboot brings that back
+		w.OtherDevices = []string{"PHONE1"}
+	})
+	h.connect("install")
+	h.answer(h.expect("ready"), "install", withOption("autoUpdatesOff", true))
+	h.expect("done")
+	h.w.Lock()
+	defer h.w.Unlock()
+	if len(h.w.USBSets) != 0 {
+		t.Fatalf("Setup switched the port: %v", h.w.USBSets)
+	}
+	if h.w.USBMode != "user" || h.w.Hook != "installed" {
+		t.Fatalf("after install: usb %q hook %q", h.w.USBMode, h.w.Hook)
+	}
+}
+
+// Stopping early with debugging already on leaves the port as Setup found it.
+func TestDebugAlreadyOnStopLeavesItOn(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) {
+		w.USBMode = "debug"
+		w.Problems = []string{"low_space"}
+	})
+	h.connect("install")
+	h.answer(h.expect("problems"), "home")
+	h.expect("home")
+	h.noStagedFiles()
+	if h.e.Busy() {
+		t.Fatal("still busy")
+	}
+	h.w.Lock()
+	defer h.w.Unlock()
+	if h.w.USBMode != "debug" || len(h.w.USBSets) != 0 {
+		t.Fatalf("usb %q, sets %v", h.w.USBMode, h.w.USBSets)
+	}
+}

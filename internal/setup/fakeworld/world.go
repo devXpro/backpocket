@@ -94,7 +94,7 @@ func New() *World {
 		Password: "admin-pass", Model: "MU5250", Firmware: "STD_PL_MU5250V1.0.0B02",
 		FailsLeft: 5, LockFor: 300 * time.Second, USBMode: "user", NormalMode: "user", AutoUpdate: "1",
 		RebootDelay: 50 * time.Millisecond, SessionTTL: 300 * time.Second, DataCable: true,
-		Files: map[string][]byte{"/etc/rc.local": []byte("# stock\nexit 0\n")}, Hook: "absent", BP: BPNone,
+		Files: map[string][]byte{"/etc/rc.local": []byte(stockRC)}, Hook: "absent", BP: BPNone,
 	}
 }
 
@@ -402,6 +402,7 @@ func (w *World) InstallLegacy() {
 	w.Files["/data/homenet/start.sh"] = []byte("#!/bin/sh\n")
 	w.Files["/data/homenet/state.json"] = []byte(`{"enabled": true}`)
 	w.Files["/data/homenet/serve.log"] = []byte("homenet serve: started\nPrivateKey = c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0c2VjcmV0MDA=\n")
+	w.Files["/etc/rc.local"] = []byte(strings.Replace(stockRC, "\nexit 0\n", "\n"+LegacyLine+"\nexit 0\n", 1))
 	w.Hook = "legacy"
 	w.BP = BPLegacy
 }
@@ -415,6 +416,7 @@ func (w *World) InstallCurrent(version string, hook bool) {
 	w.Files["/data/backpocket/backpocket.log"] = []byte("backpocket: serving on :9191\n")
 	if hook {
 		w.Hook = "installed"
+		w.rcEdit(true)
 		w.BP = BPCurrent
 		w.BPVersion = version
 	} else {
@@ -438,4 +440,30 @@ func (w *World) Paths() []string {
 func sum(b []byte) string {
 	s := sha256.Sum256(b)
 	return hex.EncodeToString(s[:])
+}
+
+// The rc.local lines. LegacyLine is exactly what the owner's router has (with
+// its trailing comment), directly before "exit 0".
+const (
+	HookLine   = "[ -x /data/backpocket/start.sh ] && ( /data/backpocket/start.sh >/dev/null 2>&1 & ) # backpocket"
+	LegacyLine = "[ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & ) # homenet autostart"
+	legacyCmd  = "[ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & )"
+	stockRC    = "#!/bin/sh /etc/rc.common\n# Put your custom commands here that should be executed once\n# the system init finished. By default this file does nothing.\n\nexit 0\n"
+)
+
+// rcEdit rewrites /etc/rc.local: drops the legacy line (with or without its
+// comment) and Backpocket's line, then adds Backpocket's line before the
+// final "exit 0" when hook is set.
+func (w *World) rcEdit(hook bool) {
+	var out []string
+	for _, l := range strings.Split(strings.TrimSuffix(string(w.Files["/etc/rc.local"]), "\n"), "\n") {
+		if strings.HasPrefix(l, legacyCmd) || l == HookLine {
+			continue
+		}
+		if hook && l == "exit 0" {
+			out = append(out, HookLine)
+		}
+		out = append(out, l)
+	}
+	w.Files["/etc/rc.local"] = []byte(strings.Join(out, "\n") + "\n")
 }

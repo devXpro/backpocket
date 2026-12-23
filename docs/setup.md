@@ -27,7 +27,11 @@ the router's own features: the admin login, the stock USB debugging (ADB) call, 
    build: Setup uses the system's `adb` or explains how to install it.
 6. **Cable**, then `zwrt_bsp.usb set {"mode":"debug"}` and a wait for a *new* adb device (phones already plugged in
    are ignored). Timeout help: charge-only cables, hubs, ports; on Windows the one-time driver step; on Linux the
-   udev rule; several new devices: unplug the others.
+   udev rule; several new devices: unplug the others. When `list` already reports `"debug"` (left on earlier),
+   Setup doesn't switch anything: it asks each attached adb device read-only (`ubus call uci get
+   zwrt_common_info common_config`) and uses the one with this router's model and firmware; with none, it waits
+   for the router as usual. It then leaves the port as it found it on every early exit; the reboot brings `"user"`
+   back.
 7. **Checks before any write:** the payload goes to `/tmp/backpocket-setup/` (`adb push`, `chmod 755`, sha256 on the
    router when `sha256sum` exists), then `backpocket selftest` and `backpocket selfcheck`. Any `problems` stop here;
    `conflicts` are shown and the user decides.
