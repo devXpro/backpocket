@@ -5,7 +5,7 @@ page. Base URL `http://192.168.0.1:9191` (the address `homenet serve` listens on
 page (`GET /`) and `204 No Content`.
 
 Changes to this API are additive. The section "Deviations and additions" at the end lists every place where this
-document goes beyond or differs from the brief (`PROFILES-BRIEF.md`, section "Contract").
+document goes beyond or differs from the original specification of the VPN profiles build.
 
 ## Rules for every request
 
@@ -380,7 +380,7 @@ mark are fine.
 10. **`tunnel.kill_switch_ipv6`** is new in the Status (additive): the kill switch now has an IPv6 routing rule next to
     the IPv4 one. `kill_switch` keeps its meaning (the IPv4 rule). homenet's page shows "armed" only when both are.
 
-### Per-device traffic and speed limits (2026-12-23, relative to `CLIENTS-BRIEF.md`, section "Contract")
+### Per-device traffic and speed limits (2026-12-23, relative to the Devices build's original specification)
 
 11. **`POST /api/v1/clients/limit` requires both `down_kbps` and `up_kbps`**: a missing one is `bad_request`, so a
     client bug cannot remove a limit by leaving a field out.

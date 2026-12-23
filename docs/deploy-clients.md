@@ -1,8 +1,8 @@
 # Deploying homenet with per-device traffic and speed limits
 
-The procedure for putting the `clients` build on the router. Nothing here has been run yet: it needs the owner, a
-time window and the router in hand, and only one agent may work on the router at a time. Everything before
-"Deploy" is read-only.
+How the `clients` build goes onto the router: read-only checks, dry run, deploy, checklist, rollback. It was first
+run on 2026-12-23 (results at the end). Only one person or tool should work on the router at a time. Everything
+before "Deploy" is read-only.
 
 ## What ships
 
@@ -36,8 +36,8 @@ non-committed state only: a reboot clears them, and serve applies the saved limi
 
 ## Read-only checks on the router first
 
-Run them over `adb exec-out` (ADB on with `tools/enable_adb.py`, as in `DEPLOY-PROFILES.md`), save the output to a new
-device log, and compare with what the code expects. Stop and fix the code if one differs.
+Run them over `adb exec-out` (ADB on, as at the top of `deploy-profiles.md`), keep the output
+and compare it with what the code expects. Stop and fix the code if one differs.
 
 1. **Wi-Fi interfaces and station counters** (the counting rests on this):
    - `uci -q show wireless | grep -E '^wireless\.(main|guest)_[0-9a-z]+\.(ifname|disabled)'`: expected
@@ -67,8 +67,9 @@ device log, and compare with what the code expects. Stop and fix the code if one
    `smart_qos.enable=1` would mean the stock Smart QoS shapes `br-lan` and the WAN; it does not touch the Wi-Fi
    interfaces, but note it.
 8. **The accelerator switch**: `grep -n accelate_modem_proc -A20 /sbin/router_common.sh | head -40` and
-   `cat /sbin/ipacm_switch.sh`: the same as in `u60-stack/research/rootfs-b02` (X75 → `ipacm_switch.sh on|off`, which
-   sets `close_ipa_acce` and signals ipacm).
+   `cat /sbin/ipacm_switch.sh`: X75 → `ipacm_switch.sh on|off`, which sets `close_ipa_acce` and signals ipacm. On B02
+   the sha256 of the firmware scripts involved are `router_common.sh` `78f92b75…`, `ipacm_switch.sh` `8947eee9…`,
+   `sfe_switch.sh` `bba3cc6c…`, `speedlimit.sh` `1b869f27…`; other values mean another firmware: read them first.
 9. **Own-device check**: `cat /proc/net/arp` (columns `IP address … HW address … Device`) and `ip -6 neigh show`
    (`… lladdr xx:xx:… …`).
 10. **The internet check**: `nslookup one.one.one.one 1.1.1.1` answers within 2 s (the watchdog's probe is one such
@@ -79,10 +80,10 @@ device log, and compare with what the code expects. Stop and fix the code if one
 
 ## Deploy
 
-1. Build (or take the built binary) and check its sha256 is `a2c1a7a4…d82d370`. Copy the binary as in `DEPLOY-PROFILES.md` steps 3-5 (only the binary:
+1. Build (or take the built binary) and check its sha256 is `a2c1a7a4…d82d370`. Copy the binary as in `deploy-profiles.md` steps 3-5 (only the binary:
    `homenet.new`, sha256 check, `chmod 755`, `cp -p homenet homenet.prev` and check it is `4317268d…`, then `mv`).
 2. **Dry run first**: `adb exec-out touch /data/homenet/SHAPER_DRY_RUN`, then stop serve by its pid as in
-   `DEPLOY-PROFILES.md` step 6; the launcher starts the new binary within 5 s.
+   `deploy-profiles.md` step 6; the launcher starts the new binary within 5 s.
 3. `tail -n 40 /data/homenet/serve.log`: `serving http://192.168.0.1:9191`, `shaper: dry run, …`, no `error:` and
    no `panic` line. The tunnel state is as before (page, `ip rule show`).
 4. On the page (`http://192.168.0.1:9191` from the iPhone): the title is Backpocket, the VPN section works as before,
@@ -120,7 +121,7 @@ Removal: `tc qdisc del dev wlanN ingress`, `tc qdisc del dev wlanN root` (back t
 
 ## After-deploy checklist
 
-Write the results to a new device log.
+Write the results down.
 
 1. **Counters vs the modem.** Note `ubus call zwrt_data get_wwandst '{"source_module":"web","cid":1,"type":4}'`
    (`real_rx`/`real_tx` or the day totals) and the page's Today for every device; download a known amount (say a
@@ -152,7 +153,7 @@ Write the results to a new device log.
 10. **The router's own limit wins**: switch on the stock speed limit in the stock admin. Within 10 s the page says
     limits are paused (the router's own speed limit), our rules are gone, `close_ipa_acce` is whatever
     `speedlimit.sh` left. Switch the stock limit off: ours come back. Same with Power Saving.
-11. **WAN reconnect**: with a limit set and the tunnel off, mobile data off and on (as in `DEPLOY-PROFILES.md`
+11. **WAN reconnect**: with a limit set and the tunnel off, mobile data off and on (as in `deploy-profiles.md`
     checklist step 5). `speedlimit.sh` may switch the accelerator on again; within 10 s homenet switches it off again
     (`serve.log`: `accelerator off`) without rebuilding the rules.
 12. **Stock DPI numbers vs the driver**, for one device:
@@ -160,7 +161,7 @@ Write the results to a new device log.
     the sum with the device's Today on the page. Note how far off the stock numbers are (expected: far, because of the
     offload).
 13. **Reboot** with a limit set: after it, `serve.log` shows the limit applied again (`applying limits …`), counters
-    continue, the tunnel behaves as in `DEPLOY-PROFILES.md` step 6.
+    continue, the tunnel behaves as in `deploy-profiles.md` step 6.
 
 ## Rollback
 
@@ -185,3 +186,21 @@ Quick off switch without a rollback: `touch /data/homenet/CLIENTS_OFF` after rem
   while it is on.
 - The watchdog: one DNS query to 1.1.1.1 right before a change; if that worked and three more over the next 30 s all
   fail, everything is undone and the accelerator switched back on (`apply_failed`). No other traffic.
+
+## First deploy (2026-12-23, U60 Pro B02, the tunnel on)
+
+- Read-only checks matched the code except one: `tc qdisc show` never lists an ifb at all (the kernel does not dump a
+  built-in `noop` root), so the first build would have failed every upload limit. Fixed before going live: the shaper
+  now finds an unused ifb through `ip -o link show` (commit `c4c534a`).
+- Dry run: the logged commands matched "Commands" above; the u32 filters matched the test device's MAC.
+- Counters against the modem over 90 s with 8 Wi-Fi devices: download 30.47 MB on the devices, 30.08 MB on the modem
+  (0.987). Upload counts more on the devices because traffic between LAN devices never reaches the modem.
+- A 5/2 Mbit/s limit on a laptop: with tc's defaults it gave 3.3/1.4 Mbit/s (burst 1600 bytes; the leaf queue took
+  the interface's 3000-packet txqueuelen). With a 10 ms burst and a ~100 ms pfifo per class (commit `8ae3750`):
+  4.0/1.6 Mbit/s on short transfers, about 170 ms ping under load. Unlimited it did 12.3/8.0 at the same time.
+- A restart of serve re-applied the saved limits within 5 s; removing the last limit restored `mq` roots, the ifb
+  `noop` and down, `close_ipa_acce` 0.
+- The stock DPI counters (`smart_mng_used_appinfo_by_mac_get`, `app_type_stat`) showed 0 for a device that moved
+  84 MB in the same time: the hardware offload hides forwarded traffic from the kernel.
+- Not tested yet: a Wi-Fi restart with a limit set, the stock limit and Power Saving pause, a WAN reconnect, a reboot,
+  limits with the tunnel off (the accelerator path) and the top speed without the accelerator.
