@@ -396,3 +396,16 @@ func TestParseQdiscs(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestAcceleratorTurnedBackOnByOthers(t *testing.T) {
+	e := newEnv(t)
+	e.limits[mac] = clients.Limit{DownKbps: 2000}
+	e.reconcile()
+	// speedlimit.sh on a WAN reconnect switches the accelerator on again.
+	e.r.uci["zwrt_router.tmp_router.close_ipa_acce"] = "0"
+	probes := e.probes
+	w := e.reconcile()
+	if len(w) != 1 || !strings.HasSuffix(w[0], "accelate_modem_proc off") || e.probes != probes+2 {
+		t.Fatalf("writes %v, probes %d", w, e.probes-probes)
+	}
+}

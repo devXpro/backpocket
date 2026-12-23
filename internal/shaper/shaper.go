@@ -210,8 +210,9 @@ func (s *Shaper) Reconcile() {
 		return
 	}
 	accelOff := !s.TunnelOn()
-	changed := sig != s.applied || (accelOff && accel)
-	if !changed && (s.DryRun || p.present(qd, ifaces)) {
+	rules := sig != s.applied || !s.DryRun && !p.present(qd, ifaces) // rules to (re)build
+	changed := sig != s.applied || (accelOff && accel)               // an owner's change or the accelerator going off
+	if !rules && !changed {
 		if !accelOff {
 			accel = s.restoreAccel(accel)
 		}
@@ -220,12 +221,15 @@ func (s *Shaper) Reconcile() {
 	}
 
 	okBefore := changed && s.Probe() == nil
-	if changed {
+	switch {
+	case sig != s.applied:
 		s.Log.Printf("shaper: applying limits for %d device(s) on %v (internet before: %v)", len(limits), ifaces, okBefore)
-	} else {
+	case rules:
 		s.Log.Printf("shaper: rules missing on %v (Wi-Fi or WAN restart?), applying them again", ifaces)
 	}
-	err = s.apply(p, qd, ifaces)
+	if rules {
+		err = s.apply(p, qd, ifaces)
+	}
 	if err == nil {
 		if accelOff && accel {
 			err = s.setAccel(false)
