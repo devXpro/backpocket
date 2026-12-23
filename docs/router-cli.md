@@ -113,9 +113,13 @@ The hook is exactly this line in `/etc/rc.local`:
 The firmware runs `sh /etc/rc.local` at the end of boot and waits for it; the line starts the launcher in the
 background and returns at once.
 
+A line counts as the hook when it is the command exactly (`[ -x ... & )`), maybe followed by whitespace and a `#`
+comment of any words; the same holds for the legacy line
+`[ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & )`, which the old install wrote with
+`# homenet autostart` after it. Anything else on the line, or the command spelled another way, does not count.
+
 - **install** puts the line right before the final `exit 0` (the stock file ends with one), or at the end when the
-  file has no exit at all. It also removes the legacy line
-  `[ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & )` and any extra copy of its own line.
+  file has no exit at all. It also removes the legacy line and any extra copy of its own line.
   It also deletes from `/data/backpocket` what keeps this build from starting: `DISABLE`, `STOP` and `failed-boots`
   (with `boot-failed` and `slow-start`). Installing the hook means "start this build at the next boot": this is how
   Install and Repair clear the boot guard. An update's leftovers stay, so an update that is still pending keeps its
@@ -168,8 +172,11 @@ after the new build is in `/data/backpocket` and before Backpocket's first start
    copy back byte for byte. `items` lists what was copied: the profiles (`profiles/<id>.conf`), `profile.conf`,
    `profiles.json`, `state.json` (VPN on/off and the active profile), `sessions.json` (logins: the app stays signed
    in), `clients.json` (counters and speed limits), `shaper.json`, the owner's switches `CLIENTS_OFF` and
-   `SHAPER_DRY_RUN`, and `rc.local.orig`; whichever exist. Binaries, launchers, logs and the pid file stay behind.
-5. It removes the legacy hook line from rc.local (with the backup as in `hook`), then `/data/homenet`.
+   `SHAPER_DRY_RUN`, and `rc.local.orig` (the owner's copy of the stock rc.local); whichever exist. The builds
+   (`homenet`, `homenet.prev`), the launchers (`start.sh`, `start.sh.prev`), the logs (`serve.log`, `autodown.log`)
+   and `serve.pid` stay behind and go with the folder.
+5. It removes the legacy hook line from rc.local, with or without its comment (with the backup as in `hook`), then
+   `/data/homenet`.
 
 While `/data/homenet` exists its state wins: a migrate cut short is finished by the next run. If a step fails,
 migrate removes its own `DISABLE`, also one an earlier run cut short left behind (the owner's own `DISABLE` stays),

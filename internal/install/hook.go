@@ -15,10 +15,15 @@ import (
 
 // The autostart: exactly one line in /etc/rc.local, before its final exit.
 // The firmware runs rc.local with "sh /etc/rc.local" and waits for it, so the
-// line starts the launcher in the background and returns at once.
+// line starts the launcher in the background and returns at once. A line
+// counts as ours (or as the legacy one) when it is the command exactly, maybe
+// followed by whitespace and a "#" comment: the old install wrote its line
+// with "# homenet autostart" after it.
 const (
-	HookLine       = "[ -x /data/backpocket/start.sh ] && ( /data/backpocket/start.sh >/dev/null 2>&1 & ) # backpocket"
+	HookLine       = hookCommand + " # backpocket"
 	LegacyHookLine = "[ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & )"
+
+	hookCommand = "[ -x /data/backpocket/start.sh ] && ( /data/backpocket/start.sh >/dev/null 2>&1 & )"
 )
 
 // Hook states.
@@ -65,9 +70,19 @@ func joinLines(lines []line) []byte {
 	return b.Bytes()
 }
 
-func isLine(l line, want string) bool { return strings.TrimSpace(l.text) == want }
+// runs reports whether a line is this command: exactly it, maybe followed by
+// whitespace and a "#" comment. Anything else after it, or the command
+// spelled any other way, does not count.
+func runs(l line, command string) bool {
+	rest, ok := strings.CutPrefix(strings.TrimSpace(l.text), command)
+	if !ok || rest == "" {
+		return ok
+	}
+	comment := strings.TrimLeft(rest, " \t")
+	return len(comment) < len(rest) && strings.HasPrefix(comment, "#")
+}
 
-func isHook(l line) bool { return isLine(l, HookLine) || isLine(l, LegacyHookLine) }
+func isHook(l line) bool { return runs(l, hookCommand) || runs(l, LegacyHookLine) }
 
 // exitWord is an exit command anywhere in a line of code.
 var exitWord = regexp.MustCompile(`(^|[\s;&|(){}])exit([\s;&|)}]|$)`)
@@ -163,7 +178,7 @@ func HookState(rc []byte) string {
 	}
 	n := 0
 	for _, l := range lines {
-		if isLine(l, HookLine) {
+		if runs(l, hookCommand) {
 			n++
 		}
 	}
@@ -176,7 +191,7 @@ func HookState(rc []byte) string {
 // HasLegacyHook reports whether rc.local still starts the old /data/homenet launcher.
 func HasLegacyHook(rc []byte) bool {
 	for _, l := range splitLines(rc) {
-		if isLine(l, LegacyHookLine) {
+		if runs(l, LegacyHookLine) {
 			return true
 		}
 	}

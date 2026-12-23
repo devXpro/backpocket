@@ -43,6 +43,25 @@ const stockLike = "# Put your custom commands here that should be executed once\
 	"\n" +
 	"exit 0\n"
 
+// ownerLegacyLine is the old install's line as it is in the owner's rc.local
+// (on his router, read over adb on 2026-12-23): the stock B02 file with this
+// line right before the final "exit 0". testdata/rc.local.homenet-tail holds
+// the file's real last lines.
+const ownerLegacyLine = LegacyHookLine + " # homenet autostart"
+
+// ownerRCLocal returns the owner's rc.local (the stock-like body over the
+// real tail) and the same file without the old line, which is the stock file
+// again.
+func ownerRCLocal(t *testing.T) (owner, stock string) {
+	t.Helper()
+	tail, err := os.ReadFile(filepath.Join("testdata", "rc.local.homenet-tail"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := strings.TrimSuffix(stockLike, "\nexit 0\n")
+	return body + string(tail), body + strings.Replace(string(tail), ownerLegacyLine+"\n", "", 1)
+}
+
 func stockFiles(t *testing.T) map[string][]byte {
 	files := map[string][]byte{"stock-like": []byte(stockLike)}
 	if p := os.Getenv("BACKPOCKET_STOCK_RCLOCAL"); p != "" {
@@ -305,6 +324,82 @@ func TestHookCommand(t *testing.T) {
 	var e *Error
 	if _, err := s.Hook("frob", false); !errors.As(err, &e) || e.Code != "usage" {
 		t.Errorf("unknown action: %v", err)
+	}
+}
+
+// Third pass, from the owner's router: a hook line may end in a comment,
+// whitespace and then "#". The command part must be exact, and nothing else
+// after it counts.
+func TestHookLinesMayEndInAComment(t *testing.T) {
+	for _, c := range []struct {
+		text         string
+		legacy, ours bool
+	}{
+		{ownerLegacyLine, true, false},
+		{LegacyHookLine, true, false},
+		{"\t" + LegacyHookLine + "\t#", true, false},
+		{hookCommand, false, true},
+		{HookLine, false, true},
+		{hookCommand + "  # started by hand", false, true},
+		{LegacyHookLine + "# no space", false, false},
+		{LegacyHookLine + " && echo hi", false, false},
+		{LegacyHookLine + " ; # x", false, false},
+		{LegacyHookLine + "x", false, false},
+		{"# " + LegacyHookLine, false, false},
+		{strings.Replace(LegacyHookLine, " && ", " || ", 1), false, false},
+		{strings.Replace(hookCommand, "2>&1", "2>/dev/null", 1) + " # backpocket", false, false},
+	} {
+		l := line{text: c.text}
+		if runs(l, LegacyHookLine) != c.legacy || runs(l, hookCommand) != c.ours {
+			t.Errorf("%q: legacy %v, ours %v", c.text, runs(l, LegacyHookLine), runs(l, hookCommand))
+		}
+	}
+	// Our line with another comment is ours: installed, kept as it is by install, gone after remove.
+	mine := strings.Replace(stockLike, "exit 0\n", hookCommand+" # started by hand\nexit 0\n", 1)
+	if HookState([]byte(mine)) != HookInstalled || string(mustAdd(t, []byte(mine))) != mine || string(mustRemove(t, []byte(mine))) != stockLike {
+		t.Errorf("our line with another comment: %s", HookState([]byte(mine)))
+	}
+}
+
+// Third pass: the owner's rc.local has the old line with its comment, which
+// the exact match missed (selfcheck saw no legacy hook, and migrate and hook
+// install left the line behind). Install now puts ours in its place, remove
+// and migrate give the stock file back byte for byte, and selfcheck sees the
+// old line.
+func TestTheOwnersRCLocal(t *testing.T) {
+	owner, stock := ownerRCLocal(t)
+	cases := map[string][2]string{"stock-like": {owner, stock}}
+	if p := os.Getenv("BACKPOCKET_STOCK_RCLOCAL"); p != "" {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		real := strings.TrimSuffix(string(b), "exit 0\n") + ownerLegacyLine + "\nexit 0\n" // line 40, as it was installed
+		tail, err := os.ReadFile(filepath.Join("testdata", "rc.local.homenet-tail"))
+		if err != nil || !strings.HasSuffix(real, string(tail)) {
+			t.Fatalf("testdata/rc.local.homenet-tail is not the end of the owner's file (%v)", err)
+		}
+		cases["stock"] = [2]string{real, string(b)}
+	}
+	for name, c := range cases {
+		owner, stock := []byte(c[0]), c[1]
+		if !RCLocalUsual(owner) || !HasLegacyHook(owner) || HookState(owner) != HookAbsent {
+			t.Errorf("%s: usual %v, legacy %v, hook %s", name, RCLocalUsual(owner), HasLegacyHook(owner), HookState(owner))
+		}
+		if got := string(mustAdd(t, owner)); got != withHook(stock) {
+			t.Errorf("%s: install:\n%s", name, got)
+		}
+		if got := string(mustRemove(t, owner)); got != stock {
+			t.Errorf("%s: remove:\n%s", name, got)
+		}
+		if got, err := removeLegacyHook(owner); err != nil || string(got) != stock {
+			t.Errorf("%s: migrate's removal: %v\n%s", name, err, got)
+		}
+	}
+	f := newFakeSys(t)
+	write(t, f.s.RCLocal, owner, 0o775)
+	if r := f.s.SelfCheck(); !r.RCLocal.LegacyHook || r.RCLocal.Hook != HookAbsent {
+		t.Errorf("selfcheck: %+v", r.RCLocal)
 	}
 }
 

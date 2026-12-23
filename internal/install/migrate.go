@@ -112,7 +112,7 @@ func removeLegacyHook(rc []byte) ([]byte, error) {
 	lines := splitLines(rc)
 	kept := make([]line, 0, len(lines))
 	for _, l := range lines {
-		if !isLine(l, LegacyHookLine) {
+		if !runs(l, LegacyHookLine) {
 			kept = append(kept, l)
 		}
 	}

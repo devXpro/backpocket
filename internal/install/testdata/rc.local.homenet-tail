@@ -1,0 +1,4 @@
+# Ended by AICoder, pid:a9b01u2d2ayb824144d90a00e096ff1faa75ba13 
+
+[ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & ) # homenet autostart
+exit 0
