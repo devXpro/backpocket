@@ -33,6 +33,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -44,6 +45,8 @@ import (
 	"github.com/devXpro/backpocket/internal/auth"
 	"github.com/devXpro/backpocket/internal/clients"
 	"github.com/devXpro/backpocket/internal/daemon"
+	"github.com/devXpro/backpocket/internal/install"
+	"github.com/devXpro/backpocket/internal/layout"
 	"github.com/devXpro/backpocket/internal/profiles"
 	"github.com/devXpro/backpocket/internal/shaper"
 	"github.com/devXpro/backpocket/internal/tunnel"
@@ -55,6 +58,11 @@ func main() {
 		usage()
 	}
 	cmd := os.Args[1]
+	if slices.Contains(install.Commands, cmd) {
+		// The installer's commands (docs/router-cli.md): one JSON object on stdout, nothing else.
+		logger := log.New(&lazyLog{path: filepath.Join(layout.Dir, layout.Log)}, "backpocket "+cmd+": ", log.LstdFlags)
+		os.Exit(install.Main(os.Args[1:], install.Real(timeoutRunner{timeout: 10 * time.Second}, logger), os.Stdout))
+	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	cfg := tunnel.Default()
 	profilePath := fs.String("profile", "/data/backpocket/profile.conf", "WireGuard client profile exported by the home router (serve: imported once as \"Home\")")
@@ -94,7 +102,30 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: backpocket plan|up|down|status|serve [-profile FILE] [-lan br-lan] [-iface wg0] [-mtu 1380]")
+	fmt.Fprintln(os.Stderr, "       backpocket version|selftest|selfcheck|hook install|hook remove|hook status|migrate|uninstall")
 	os.Exit(2)
+}
+
+// lazyLog appends to the log file, opening it at the first write only, and
+// only when its folder exists: the router commands log what they change
+// next to the daemon's lines, and a read-only command creates nothing.
+type lazyLog struct {
+	path string
+	f    *os.File
+}
+
+func (l *lazyLog) Write(p []byte) (int, error) {
+	if l.f == nil {
+		if !exists(filepath.Dir(l.path)) {
+			return len(p), nil
+		}
+		f, err := os.OpenFile(l.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+		if err != nil {
+			return len(p), nil
+		}
+		l.f = f
+	}
+	return l.f.Write(p)
 }
 
 // serve runs until SIGTERM/SIGINT. Exiting leaves the tunnel as it is: with

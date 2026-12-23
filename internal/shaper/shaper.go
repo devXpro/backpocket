@@ -128,6 +128,40 @@ func (s *Shaper) Load() {
 	}
 }
 
+// Cleanup removes Backpocket's rules from every Wi-Fi interface (wlan*) and
+// ifb, and switches the accelerator back on if Backpocket switched it off
+// (any of the state files says so; the first one is updated). It is for a
+// stop or an uninstall, when Run no longer runs. Stock qdiscs are left
+// alone, and nothing happens when there is nothing of ours.
+func Cleanup(r Runner, logger *log.Logger, statePaths ...string) {
+	s := &Shaper{Runner: r, Log: logger}
+	for i, p := range statePaths {
+		if i == 0 {
+			s.StatePath = p
+		}
+		var st persisted
+		if b, err := os.ReadFile(p); err == nil && json.Unmarshal(b, &st) == nil && st.AcceleratorOff {
+			s.ownAccel = true
+		}
+	}
+	if qd, err := s.qdiscs(); err != nil {
+		logger.Printf("shaper: cleanup: cannot read qdiscs: %v", err)
+	} else {
+		var wifi []string
+		for dev := range qd {
+			if strings.HasPrefix(dev, "wlan") {
+				wifi = append(wifi, dev)
+			}
+		}
+		slices.Sort(wifi)
+		if ours(qd, wifi) {
+			s.teardown(qd, wifi)
+			logger.Printf("shaper: speed limit rules removed")
+		}
+	}
+	s.restoreAccel(s.accelOn())
+}
+
 // Status returns the state of the last reconcile.
 func (s *Shaper) Status() Status {
 	s.init()
