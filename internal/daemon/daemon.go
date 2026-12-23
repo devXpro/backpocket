@@ -334,14 +334,20 @@ func (d *Daemon) Status() View {
 }
 
 // Handler serves the page and the API. hosts lists the accepted Host header
-// values (DNS rebinding guard); state changes also need the X-Backpocket
-// header (or the old X-Homenet), which a foreign web page cannot send to us
-// without a CORS preflight.
+// values (DNS rebinding guard; none accepts any); state changes also need the
+// X-Backpocket header (or the old X-Homenet), which a foreign web page cannot
+// send to us without a CORS preflight.
 func (d *Daemon) Handler(hosts ...string) http.Handler {
 	allowed := map[string]bool{}
 	for _, h := range hosts {
 		allowed[h] = true
 	}
+	return d.HandlerFor(func(host string) bool { return len(allowed) == 0 || allowed[host] })
+}
+
+// HandlerFor is Handler with a Host check that may change while it runs: the
+// page follows the LAN's address.
+func (d *Daemon) HandlerFor(hostOK func(host string) bool) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -445,7 +451,7 @@ func (d *Daemon) Handler(hosts ...string) http.Handler {
 		writeError(w, http.StatusNotFound, "not_found", "not found")
 	})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if len(allowed) > 0 && !allowed[r.Host] {
+		if !hostOK(r.Host) {
 			writeError(w, http.StatusMisdirectedRequest, "unknown_host", "unknown host")
 			return
 		}

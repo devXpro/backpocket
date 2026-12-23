@@ -83,7 +83,7 @@ func main() {
 	fs.StringVar(&cfg.LAN, "lan", cfg.LAN, "LAN bridge whose clients use the tunnel")
 	fs.StringVar(&cfg.Iface, "iface", cfg.Iface, "WireGuard interface name")
 	fs.IntVar(&cfg.MTU, "mtu", cfg.MTU, "tunnel MTU (the profile may lower it)")
-	listen := fs.String("listen", "192.168.0.1:9191", "serve: LAN address for the page and API")
+	listen := fs.String("listen", "", "serve: a fixed address for the page and API (default: br-lan's IPv4 address, port 9191, followed when it changes)")
 	interval := fs.Duration("interval", 30*time.Second, "serve: repair interval")
 	stale := fs.Duration("stale", 3*time.Minute, "serve: handshake age that triggers an endpoint re-resolve")
 	shaperDryRun := fs.Bool("shaper-dry-run", false, "serve: log the speed limit commands instead of running them (also: a file SHAPER_DRY_RUN in DIR)")
@@ -203,20 +203,27 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 		return err
 	}
 	defer func() { _ = os.Remove(pidPath) }()
-	ln, err := listenRetry(listen, logger)
-	if err != nil {
-		return err
-	}
 
-	srv := &http.Server{Handler: d.Handler(listen), ReadHeaderTimeout: 5 * time.Second}
 	stop := make(chan struct{})
 	applied, watched, counted, shaped := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	// The saved state first, whatever the page does: from here on the kill switch the launcher armed
+	// early is this daemon's, and the marker tells the launcher so for the rest of the boot.
 	go func() {
 		d.Start()
+		_ = os.WriteFile(layout.AppliedMarker, []byte(version+"\n"), 0o644)
 		close(applied)
 		d.Watch(interval, stop)
 		close(watched)
 	}()
+	page := &pageServer{every: 30 * time.Second, retry: 3 * time.Second, log: logger,
+		want: func() string { return lanAddr(timeoutRunner{timeout: 5 * time.Second}) }}
+	if listen != "" {
+		page.want = func() string { return listen }
+	}
+	srv := &http.Server{Handler: d.HandlerFor(page.hostOK), ReadHeaderTimeout: 5 * time.Second}
+	page.srv = srv
+	bound := make(chan struct{})
+	go page.run(stop, bound)
 	if clientsOn {
 		go func() { d.Clients.Run(stop); close(counted) }()
 		go func() {
@@ -231,10 +238,8 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 		close(counted)
 		close(shaped)
 	}
-	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
 	go updater.Run(stop)
-	logger.Printf("serving http://%s (folder %s)", listen, dir)
+	logger.Printf("started (folder %s)", dir)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
@@ -244,16 +249,12 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 	// launcher still rolls it back if it keeps failing.
 	var confirm *time.Timer
 	why := ""
-	for running := true; running; {
+	for running, isApplied, isBound := true, false, false; running; {
 		select {
-		case <-applied: // serving and the saved state applied: the start-up is over
-			applied = nil
-			deadline.Stop()
-			hang.Stop()
-			_ = os.Remove(filepath.Join(dir, layout.FailedBoots)) // this boot no longer counts as failed
-			updater.Started()                                     // takes in the launcher's notes
-			confirm = time.AfterFunc(update.ConfirmAfter, updater.Confirm)
-			logger.Printf("healthy: %s serves its page and its start-up is done", version)
+		case <-applied:
+			applied, isApplied = nil, true
+		case <-bound:
+			bound, isBound = nil, true
 		case <-deadline.C:
 			err = fmt.Errorf("start-up did not finish within %s", startupLimit)
 			running = false
@@ -263,8 +264,15 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 		case why = <-quit:
 			logger.Printf("exiting for the %s", why)
 			running = false
-		case err = <-errc:
-			running = false
+		}
+		if running && isApplied && isBound && confirm == nil { // serving and the saved state applied: healthy
+			deadline.Stop()
+			hang.Stop()
+			_ = os.Remove(filepath.Join(dir, layout.FailedBoots)) // this boot no longer counts as failed
+			_ = os.WriteFile(layout.HealthyMarker, []byte(version+"\n"), 0o644)
+			updater.Started() // takes in the launcher's notes
+			confirm = time.AfterFunc(update.ConfirmAfter, updater.Confirm)
+			logger.Printf("healthy: %s serves its page and its start-up is done", version)
 		}
 	}
 	hang.Stop() // the shutdown below may take its time (STOP waits for the loops)
@@ -291,9 +299,6 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 		install.Teardown(timeoutRunner{timeout: 10 * time.Second}, logger, filepath.Join(dir, layout.ShaperState))
 	default:
 		logger.Printf("exiting; the tunnel and the speed limits stay as they are")
-	}
-	if errors.Is(err, http.ErrServerClosed) {
-		err = nil
 	}
 	return err
 }
@@ -386,21 +391,6 @@ func freeSpace(dir string) (int64, error) {
 		return 0, err
 	}
 	return int64(uint64(st.Bavail) * uint64(st.Bsize)), nil
-}
-
-// listenRetry binds the page's address, retrying for a minute: right after a
-// boot the LAN address may not be there yet.
-func listenRetry(addr string, logger *log.Logger) (net.Listener, error) {
-	for i := 0; ; i++ {
-		ln, err := net.Listen("tcp", addr)
-		if err == nil || i == 30 {
-			return ln, err
-		}
-		if i == 0 {
-			logger.Printf("cannot listen on %s yet (%v), retrying for a minute", addr, err)
-		}
-		time.Sleep(2 * time.Second)
-	}
 }
 
 // waitFor waits until every channel is closed, at most limit.

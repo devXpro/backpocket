@@ -69,6 +69,7 @@ type boot struct {
 	state  string // the fake router's state file
 	uptime string // BACKPOCKET_UPTIME: the launcher's clock, in seconds
 	trace  string // one line per daemon start and per sleep
+	marks  string // the folder of the /tmp markers (applied, healthy), emptied at every boot
 	env    []string
 }
 
@@ -82,12 +83,14 @@ func newBoot(t *testing.T, stateJSON string) *boot {
 	if err := os.Symlink(exe, filepath.Join(bin, "ip")); err != nil {
 		t.Fatal(err)
 	}
-	b := &boot{t: t, dir: dir, state: filepath.Join(tmp, "router.json"), uptime: filepath.Join(tmp, "uptime"), trace: filepath.Join(tmp, "trace")}
+	b := &boot{t: t, dir: dir, state: filepath.Join(tmp, "router.json"), uptime: filepath.Join(tmp, "uptime"), trace: filepath.Join(tmp, "trace"),
+		marks: t.TempDir()}
 	files := map[string]string{
 		b.uptime:                     "1000.00 1800.00\n",
 		filepath.Join(tmp, "booted"): "1\n",
 		filepath.Join(bin, "sleep"):  "#!/bin/sh\necho \"sleep:$1\" >>\"$TRACE\"\n" + advance("$1"),
 		filepath.Join(dir, "backpocket"): "#!/bin/sh\n" + // one healthy "serve", then the launcher stops
+			"touch \"$BACKPOCKET_APPLIED\" \"$BACKPOCKET_HEALTHY\"\n" +
 			"echo serve >>\"$TRACE\"\necho \"$*\" >\"$TRACE.args\"\nrm -f \"$BACKPOCKET_DIR/failed-boots\"\ntouch \"$BACKPOCKET_DIR/DISABLE\"\n",
 	}
 	for path, body := range files {
@@ -101,7 +104,8 @@ func newBoot(t *testing.T, stateJSON string) *boot {
 		}
 	}
 	b.env = []string{"PATH=" + bin + ":/usr/bin:/bin", "BACKPOCKET_DIR=" + dir, "BACKPOCKET_FAKE_ROUTER=" + b.state,
-		"BACKPOCKET_UPTIME=" + b.uptime, "BACKPOCKET_BOOT_DONE=" + filepath.Join(tmp, "booted"), "TRACE=" + b.trace}
+		"BACKPOCKET_UPTIME=" + b.uptime, "BACKPOCKET_BOOT_DONE=" + filepath.Join(tmp, "booted"), "TRACE=" + b.trace,
+		"BACKPOCKET_APPLIED=" + filepath.Join(b.marks, "applied"), "BACKPOCKET_HEALTHY=" + filepath.Join(b.marks, "healthy")}
 	return b
 }
 
@@ -124,10 +128,14 @@ func (b *boot) build(name, label string, secs, code int, then string) {
 	}
 }
 
-// start runs the launcher once, as rc.local does at boot, and returns what it
-// left in its log.
+// start is a boot: /tmp's markers are gone, and the launcher runs once, as
+// rc.local starts it, until it ends or a fake build cuts the power (kills
+// it). It returns what the launcher left in its log.
 func (b *boot) start() string {
 	b.t.Helper()
+	for _, m := range []string{"applied", "healthy"} {
+		_ = os.Remove(filepath.Join(b.marks, m))
+	}
 	shell := "sh"
 	if p, err := exec.LookPath("dash"); err == nil {
 		shell = p
@@ -136,12 +144,19 @@ func (b *boot) start() string {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, shell, filepath.Join("..", "..", "deploy", "start.sh"))
 	cmd.Env = b.env
-	if out, err := cmd.CombinedOutput(); err != nil {
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	cut := errors.As(err, &exit) && exit.String() == "signal: killed" && ctx.Err() == nil
+	if err != nil && !cut {
 		b.t.Fatalf("start.sh: %v\n%s", err, out)
 	}
 	log, _ := os.ReadFile(filepath.Join(b.dir, "serve.log"))
 	return string(log)
 }
+
+// powerCut is shell code for a fake build: the power goes, the launcher dies
+// on the spot.
+const powerCut = "kill -9 $PPID; exit 1"
 
 // run starts the launcher once and checks that it ran serve once.
 func (b *boot) run() {
@@ -259,8 +274,9 @@ func TestBootScriptLeavesTheRouterAloneWhenOff(t *testing.T) {
 
 func TestLauncherBacksOff(t *testing.T) {
 	b := newBoot(t, "")
-	// Five failures of 30 s each (never 5 within 2 minutes), one run of 700 s, then the uninstall's STOP.
-	b.build("backpocket", "b", 30, 1, "[ $n -eq 6 ] && { "+advance("670")+"exit 0; }\n[ $n -ge 7 ] && { touch \"$BACKPOCKET_DIR/STOP\"; exit 0; }")
+	// Five failures of 30 s each (never 5 within 2 minutes, and healthy once, so no give-up), one run of 700 s,
+	// then the uninstall's STOP.
+	b.build("backpocket", "b", 30, 1, "touch \"$BACKPOCKET_HEALTHY\"\n[ $n -eq 6 ] && { "+advance("670")+"exit 0; }\n[ $n -ge 7 ] && { touch \"$BACKPOCKET_DIR/STOP\"; exit 0; }")
 	log := b.start()
 	want := []string{"b", "sleep:5", "b", "sleep:10", "b", "sleep:20", "b", "sleep:40", "b", "sleep:60", "b", "sleep:5", "b"}
 	if got := b.lines(); !slices.Equal(got, want) {
@@ -275,8 +291,8 @@ func TestLauncherCrashGuardStopsUntilTheNextBoot(t *testing.T) {
 	for _, healthyFirst := range []bool{false, true} {
 		b := newBoot(t, "")
 		then := ""
-		if healthyFirst { // the first start got healthy, then it crashed: this boot still counts as failed
-			then = "[ $n -eq 1 ] && rm -f \"$BACKPOCKET_DIR/failed-boots\""
+		if healthyFirst { // the first start got healthy, then it crashed: the boot does not count as failed
+			then = "[ $n -eq 1 ] && { touch \"$BACKPOCKET_HEALTHY\"; rm -f \"$BACKPOCKET_DIR/failed-boots\"; }"
 		}
 		b.build("backpocket", "b", 1, 2, then)
 		log := b.start()
@@ -287,7 +303,7 @@ func TestLauncherCrashGuardStopsUntilTheNextBoot(t *testing.T) {
 		if s := b.file("stopped"); !strings.HasPrefix(s, "at=") || !strings.HasSuffix(s, " code=2") {
 			t.Errorf("stopped = %q", s)
 		}
-		if b.file("failed-boots") != "1" || !strings.Contains(log, "crash guard") {
+		if want := map[bool]string{false: "1", true: "<none>"}[healthyFirst]; b.file("failed-boots") != want || !strings.Contains(log, "crash guard") {
 			t.Errorf("failed-boots = %q\n%s", b.file("failed-boots"), log)
 		}
 	}
@@ -297,8 +313,7 @@ func TestLauncherRollsBackAnUpdateThatNeverStarts(t *testing.T) {
 	for _, secs := range []int{1, 100} { // fast failures, and failures too far apart for the crash guard
 		b := newBoot(t, "")
 		b.put("pending-update", "from=1.0.0 to=1.0.1\n")
-		b.put("start.sh", "new launcher\n")
-		b.put("start.sh.prev", "old launcher\n")
+		b.put("start.sh", "the launcher\n")
 		b.build("backpocket", "new", secs, 1, "")
 		b.build("backpocket.prev", "old", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
 		log := b.start()
@@ -309,8 +324,8 @@ func TestLauncherRollsBackAnUpdateThatNeverStarts(t *testing.T) {
 		if s := b.file("rolled-back"); !strings.HasPrefix(s, "from=1.0.0 to=1.0.1 at=") || !strings.HasSuffix(s, " code=1") {
 			t.Errorf("rolled-back = %q", s)
 		}
-		for name, content := range map[string]string{"pending-update": "<none>", "backpocket.prev": "<none>", "start.sh": "old launcher",
-			"start.sh.prev": "<none>", "stopped": "<none>"} {
+		for name, content := range map[string]string{"pending-update": "<none>", "pending-fails": "<none>", "backpocket.prev": "<none>",
+			"start.sh": "the launcher", "stopped": "<none>"} {
 			if got := b.file(name); got != content {
 				t.Errorf("%d s: %s = %q, want %q", secs, name, got, content)
 			}
@@ -321,18 +336,162 @@ func TestLauncherRollsBackAnUpdateThatNeverStarts(t *testing.T) {
 	}
 }
 
-func TestLauncherKeepsAnUpdateThatGotHealthy(t *testing.T) {
+func TestLauncherKeepsAnUpdateThatWasConfirmed(t *testing.T) {
 	b := newBoot(t, "")
 	b.put("pending-update", "from=1.0.0 to=1.0.1\n")
 	b.build("backpocket.prev", "old", 1, 0, "")
-	// The new build gets healthy (it confirms the update), then crashes: no rollback, the crash guard stops it.
-	b.build("backpocket", "new", 1, 1, "[ $n -eq 1 ] && rm -f \"$BACKPOCKET_DIR/pending-update\"")
+	// The new build runs healthy until its update is confirmed (pending-update goes), then crashes: no rollback,
+	// the crash guard stops it.
+	b.build("backpocket", "new", 1, 1, "[ $n -eq 1 ] && { touch \"$BACKPOCKET_HEALTHY\"; rm -f \"$BACKPOCKET_DIR/pending-update\"; }")
 	b.start()
 	if got := b.lines(); slices.Contains(got, "old") || len(got) != 9 {
 		t.Errorf("starts %q", got)
 	}
 	if b.file("rolled-back") != "<none>" || b.file("stopped") == "<none>" || b.file("backpocket.prev") == "<none>" {
 		t.Errorf("rolled-back %q, stopped %q", b.file("rolled-back"), b.file("stopped"))
+	}
+}
+
+// Healthy is not confirmed: a build that gets healthy and keeps crashing
+// before its 5 minutes is still rolled back.
+func TestLauncherRollsBackAnUpdateHealthyButNotConfirmed(t *testing.T) {
+	b := newBoot(t, "")
+	b.put("pending-update", "from=1.0.0 to=1.0.1\n")
+	b.build("backpocket.prev", "old", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
+	b.build("backpocket", "new", 1, 1, "touch \"$BACKPOCKET_HEALTHY\"")
+	log := b.start()
+	if got := b.lines(); len(got) != 11 || got[len(got)-1] != "old" {
+		t.Errorf("starts %q\n%s", got, log)
+	}
+	if !strings.HasPrefix(b.file("rolled-back"), "from=1.0.0 to=1.0.1 at=") {
+		t.Errorf("rolled-back = %q", b.file("rolled-back"))
+	}
+}
+
+// Review finding 2: the count of a pending update's failed starts lives in a
+// file, so reboots in between do not start it again from zero.
+func TestLauncherPendingUpdateCountSurvivesReboots(t *testing.T) {
+	b := newBoot(t, "")
+	b.put("pending-update", "from=1.0.0 to=1.0.1\n")
+	b.build("backpocket.prev", "old", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
+	// Every third start the power goes: two failed starts per boot reach the launcher.
+	b.build("backpocket", "new", 100, 1, "[ $((n % 3)) -eq 0 ] && { "+powerCut+"; }")
+	for boot, tries := range []string{"2", "4"} {
+		b.start()
+		if b.file("pending-fails") != tries || b.file("rolled-back") != "<none>" {
+			t.Fatalf("boot %d: pending-fails %q, rolled-back %q", boot+1, b.file("pending-fails"), b.file("rolled-back"))
+		}
+	}
+	log := b.start() // the fifth failed start rolls back
+	if got := b.lines(); got[len(got)-1] != "old" || !strings.Contains(log, "rolled back to the previous build") {
+		t.Errorf("third boot: starts %q\n%s", got, log)
+	}
+	for name, want := range map[string]string{"pending-update": "<none>", "pending-fails": "<none>", "backpocket.prev": "<none>", "DISABLE": "<none>"} {
+		if got := b.file(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}
+
+// Review finding 2: the boot guard rolls a pending update back instead of
+// switching Backpocket off; DISABLE only when nothing is left to roll back to.
+func TestBootGuardRollsBackAPendingUpdate(t *testing.T) {
+	b := newBoot(t, `{"enabled":true}`)
+	b.put("failed-boots", "3\n")
+	b.put("pending-update", "from=1.0.0 to=1.0.1\n")
+	b.put("pending-fails", "2\n")
+	b.build("backpocket", "new", 1, 1, "")
+	b.build("backpocket.prev", "old", 1, 0, "touch \"$BACKPOCKET_APPLIED\"; touch \"$BACKPOCKET_DIR/STOP\"")
+	log := b.start()
+	if got := b.lines(); !slices.Equal(got, []string{"old"}) {
+		t.Errorf("starts %q\n%s", got, log)
+	}
+	if s := b.file("rolled-back"); !strings.HasPrefix(s, "from=1.0.0 to=1.0.1 at=") || !strings.HasSuffix(s, " boots=3") {
+		t.Errorf("rolled-back = %q", s)
+	}
+	for name, want := range map[string]string{"DISABLE": "<none>", "failed-boots": "<none>", "pending-update": "<none>", "pending-fails": "<none>"} {
+		if got := b.file(name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+	if r := b.router(); !r.KillSwitch() || !r.KillSwitch6() {
+		t.Error("after the rollback the boot goes on as usual: the kill switch is armed early")
+	}
+
+	// Nothing to roll back to: the router runs as stock.
+	b2 := newBoot(t, `{"enabled":true}`)
+	b2.put("failed-boots", "3\n")
+	b2.put("pending-update", "from=1.0.0 to=1.0.1\n")
+	b2.build("backpocket", "new", 1, 1, "")
+	b2.start()
+	if got := b2.lines(); len(got) != 0 || !strings.HasPrefix(b2.file("DISABLE"), "failed-boots=3 at=") {
+		t.Errorf("no .prev: starts %q, DISABLE %q", got, b2.file("DISABLE"))
+	}
+}
+
+// Review finding 6: a boot counts as failed only when the daemon ran and
+// exited with an error without getting healthy. Power cuts never count.
+func TestLauncherCountsOnlyBootsInWhichTheDaemonFailed(t *testing.T) {
+	b := newBoot(t, "")
+	b.build("backpocket", "b", 1, 0, powerCut)
+	for range 4 {
+		b.start()
+	}
+	if b.file("failed-boots") != "<none>" || b.file("DISABLE") != "<none>" {
+		t.Fatalf("power cuts counted: failed-boots %q, DISABLE %q", b.file("failed-boots"), b.file("DISABLE"))
+	}
+	if got := b.lines(); len(got) != 4 {
+		t.Errorf("starts %q", got)
+	}
+	// One failed exit, then the power goes: that boot counts, once. Then a healthy start clears the count.
+	b.put("failed-boots", "1\n")
+	b.build("backpocket", "b2", 1, 1, "[ $n -ge 2 ] && { "+powerCut+"; }")
+	b.start()
+	if b.file("failed-boots") != "2" {
+		t.Errorf("failed-boots = %q, want 2", b.file("failed-boots"))
+	}
+}
+
+// Review finding 4c: a launcher that gives up removes the kill switch it
+// armed early, unless the daemon applied the tunnel in this boot.
+func TestGivingUpReleasesTheEarlyKillSwitch(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		secs     int
+		then     string
+		noBinary bool
+		released bool
+	}{
+		{name: "fast crashes, never applied", secs: 1, released: true},
+		{name: "slow crashes, never healthy", secs: 100, released: true},
+		{name: "no binary", noBinary: true, released: true},
+		{name: "the daemon applied the tunnel", secs: 1, then: "touch \"$BACKPOCKET_APPLIED\""},
+	} {
+		b := newBoot(t, `{"enabled":true,"profile":"abcdefgh"}`)
+		b.build("backpocket", "b", c.secs, 1, c.then)
+		if c.noBinary {
+			if err := os.Remove(filepath.Join(b.dir, "backpocket")); err != nil {
+				t.Fatal(err)
+			}
+		}
+		log := b.start()
+		r := b.router()
+		if held := r.KillSwitch() || r.KillSwitch6(); held == c.released {
+			t.Errorf("%s: kill switch v4 %v v6 %v\n%s", c.name, r.KillSwitch(), r.KillSwitch6(), log)
+		}
+		if c.released && !strings.Contains(log, "kill switch armed early is removed") {
+			t.Errorf("%s: the log must say why:\n%s", c.name, log)
+		}
+		if !c.noBinary && b.file("stopped") == "<none>" {
+			t.Errorf("%s: the launcher did not give up", c.name)
+		}
+	}
+	// With the tunnel off nothing was armed, and giving up touches nothing.
+	b := newBoot(t, `{"enabled":false}`)
+	b.build("backpocket", "b", 1, 1, "")
+	b.start()
+	if _, err := os.Stat(b.state); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the tunnel was off, yet the launcher ran ip: %q", b.router().Calls)
 	}
 }
 

@@ -43,11 +43,13 @@ Setup cannot reach the router at all, so Setup offers to turn the router's autom
 - Backpocket writes only to `/data/backpocket` and one line of `/etc/rc.local`. It never touches partitions, the boot
   chain, stock services, the USB settings, firmware updates or the ZTE cloud, and it adds no SSH server.
 - It never restarts the router. A broken Backpocket leaves a working stock router: an update that does not start is
-  rolled back to the previous build within minutes; a build that keeps crashing is stopped until the next boot; and
-  after three boots in a row without a healthy start Backpocket turns itself off until Setup's Repair or a reinstall.
-- With the VPN on, the kill switch holds the devices' traffic whenever the tunnel is down, also while Backpocket is
-  stopped: that is its job. Turn the VPN off on the page. If Backpocket itself is broken and the page does not
-  answer, three restarts of the router turn it off.
+  rolled back to the previous build (also across restarts); a build that keeps failing is stopped until the next
+  boot; and after three boots in a row in which it ran and never got healthy, a pending update is rolled back, or,
+  with nothing to roll back to, Backpocket turns itself off until Setup's Repair or a reinstall.
+- With the VPN on, the kill switch holds the devices' traffic while the tunnel is down and Backpocket runs: that is
+  its job. At boot it is armed before Backpocket starts. If Backpocket then fails before it ever applies the tunnel
+  and gives up, it removes that early kill switch, so the router works the stock way, without the VPN, instead of
+  holding the devices' traffic with nothing left to release it.
 - Updates are signed with an ed25519 key; the router checks the signature, every file's size and sha256 and the new
   build's self-test before it swaps anything, and keeps the previous build.
 - The page and the API check the admin password with the router's own login (and its lockout) and never store it.
