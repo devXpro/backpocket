@@ -208,7 +208,10 @@ What Backpocket Setup does with these commands (for reference; the installer own
 - **Install:** push the payload to `/tmp/backpocket-setup/`, `chmod 755`; `selftest`; `selfcheck` (stop on
   `problems`, warn on `conflicts`); `mkdir -p /data/backpocket` and move `backpocket` and `start.sh` there;
   `migrate` if `installs.homenet.present`; `hook install`; reboot with the stock call. Then
-  `GET http://192.168.0.1:9191/api/v1/system` reports the version.
+  `GET http://192.168.0.1:9191/api/v1/system` reports the version: it needs a session (`POST /api/v1/login` with the
+  admin password, API.md); without one, Backpocket 1.0 answers `401 login_required` and older builds `404`.
+  Before the router is rebooted, `backpocket version` over adb says the same.
+- **Payload names:** the release asset is `backpocket-linux-arm64`; on the router it is `/data/backpocket/backpocket`.
 - **Repair** (a firmware update removed the hook): `selfcheck`, `hook install`, reboot.
 - **Remove:** `uninstall`, reboot.
 

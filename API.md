@@ -1,8 +1,8 @@
 # Backpocket HTTP API (v1)
 
-The contract between Backpocket (the daemon on the router) and its clients: the Pocket Router iOS app and Backpocket's own
-page. Base URL `http://192.168.0.1:9191` (the address `backpocket serve` listens on). Every response is JSON except the
-page (`GET /`) and `204 No Content`.
+The contract between Backpocket (the daemon on the router) and its clients: the Pocket Router iOS app, Backpocket's own
+page and Backpocket Setup. Base URL `http://192.168.0.1:9191` (the address `backpocket serve` listens on). Every response is
+JSON except the page (`GET /`) and `204 No Content`.
 
 Changes to this API are additive. The section "Deviations and additions" at the end lists every place where this
 document goes beyond or differs from the original specification of the VPN profiles build.
@@ -310,6 +310,72 @@ filter on the destination MAC; other traffic is not shaped), upload with an ingr
 u32 filter on the source MAC redirects into an unused ifb with an htb root. Rules are checked every 10 s and rebuilt
 after a Wi-Fi restart. Nothing survives a reboot except the saved limits, which Backpocket applies again at start.
 
+### `GET /api/v1/system`
+
+Backpocket's version, its updates and the router it runs on. Needs a session like the other reads. Builds before 1.0
+answer `404 not_found` here; with no session a 1.0 build answers `401 login_required`, so a client can tell the two
+apart before signing in.
+
+```json
+{ "version": "1.0.0", "commit": "abc1234", "channel": "stable", "auto_install": false,
+  "model": "MU5250", "firmware": "BD_STDPLMU5250V1.0.0B02", "uptime_s": 5400, "router_uptime_s": 86400,
+  "hook": "installed",
+  "update": { "state": "available", "checked_at": "2026-12-24T10:00:00Z",
+              "available": { "version": "1.0.1", "size": 8655841, "notes_url": "https://github.com/devXpro/backpocket/releases/tag/v1.0.1",
+                             "date": "2026-12-24T09:00:00Z", "prerelease": false },
+              "last": { "kind": "installed", "version": "1.0.0", "from": "1.0.0-beta.3", "at": "2026-12-23T18:00:00Z" } } }
+```
+
+| Field | Notes |
+|---|---|
+| `version`, `commit` | this build (`dev` and the git commit for a local build) |
+| `channel` | `stable` (the newest release that is not a pre-release) or `beta` (the newest of all) |
+| `auto_install` | install updates without asking; off by default (the router is often on paid data) |
+| `model`, `firmware` | from the router's own `uci get zwrt_common_info common_config`, as the stock web page reads them; `""` until ubus answers |
+| `uptime_s`, `router_uptime_s` | seconds since Backpocket started, and since the router booted |
+| `hook` | the autostart line in `/etc/rc.local`: `installed` or `absent` (a firmware update removes it: Backpocket Setup's Repair puts it back) |
+| `update.state` | `idle` (nothing newer, or not checked yet), `checking`, `available`, `downloading` (`downloaded` of `available.size` bytes), `installing` (the checks and the swap; then Backpocket restarts into the new build), `failed` (`reason` says why, e.g. GitHub's request limit or a file that does not match), `rolled_back` (`rolled_back_from`: the new build did not start and the launcher went back; shown until the next check) |
+| `update.checked_at` | the last finished check; absent before the first |
+| `update.available` | the update on offer: `version`, `size` (the bytes Install downloads), `notes_url`, `date`, `prerelease`; absent when none |
+| `update.last` | the last event, kept across restarts: `kind` is `installed` (`version`, `from`), `failed` (`version`, `reason`), `rolled_back` (`version` that failed, `from` the build running now, `reason`) or `stopped` (the launcher stopped Backpocket after 5 crashes within 2 minutes, until the router restarted); `at` is RFC 3339 UTC |
+
+Checks run once a day and on demand, against GitHub's API without a token, and download only the release's manifest
+and signature (a few KB). Only Install, or auto-install, downloads the build.
+
+### `POST /api/v1/system/update/check`
+
+Starts a check in the background. Body ignored. `202` with the System object (`update.state` is `checking`); poll
+`GET /api/v1/system` until it settles. During an install: `409 busy`. During a check it only answers.
+
+### `POST /api/v1/system/update/install`
+
+Downloads and installs the update on offer, in the background. Body `{"version": "1.0.1"}` (optional): the version the
+owner saw. `202` with the System object (`downloading`). When it is in place Backpocket restarts into it: the API is
+gone for a few seconds, then `version` is the new one and `update.last` says `installed`. A new build that does not
+start is rolled back by the launcher within minutes (`rolled_back`).
+
+| Result | Body |
+|---|---|
+| `202` | the System object |
+| `409 no_update` | nothing on offer: check first |
+| `409 version_changed` | the update on offer is another version now |
+| `409 busy` | a check or an install is running |
+| `400 bad_request` | the body is not JSON |
+
+### `PUT /api/v1/system/settings`
+
+Body `{"channel": "stable"|"beta", "auto_install": true|false}`, either or both. `200` with the System object. Another
+channel drops the update on offer (check again). `400 bad_request` for an unknown channel, a wrong type or neither
+field.
+
+### `POST /api/v1/system/uninstall`
+
+Removes Backpocket. Body `{"password": "<router admin password>"}`: the admin password again, checked with the router's
+own login like `POST /api/v1/login` (same answers: `400 password_required`, `401 wrong_password` after 1 s, `429
+locked`, `502 login_check_failed`). Then `202 {"ok": true}`, and Backpocket stops: it undoes the tunnel, the speed
+limits and the accelerator, removes its `/etc/rc.local` line and its folder (and an old `/data/homenet`), and exits.
+The router works as before; restart it to finish.
+
 ## Limits
 
 | What | Limit | Code |
@@ -348,16 +414,19 @@ mark are fine.
 | `qr_not_wireguard` | 400 | create | the QR code holds something else (no `[Interface]`) |
 | `unsupported_image` | 415 | create | not a readable JPEG or PNG (HEIC, GIF, a damaged file, …) |
 | `no_profile` | 409 | tunnel | switching on while no profile is active |
-| `bad_request` | 400 | create, rename, tunnel, clients | malformed request: not JSON, a wrong `Content-Type`, two sources in one form, a bad MAC or a missing limit field |
+| `bad_request` | 400 | create, rename, tunnel, clients, system | malformed request: not JSON, a wrong `Content-Type`, two sources in one form, a bad MAC, a missing limit field or an unknown channel |
 | `limit_out_of_range` | 400 | clients/limit | a limit outside 100 … 1 000 000 kbit/s; the body adds `min_kbps` and `max_kbps` |
 | `own_device` | 409 | clients/limit | older builds only: the requester's own device could not be limited (now it can, from 500 kbit/s) |
 | `login_required` | 401 | every endpoint with a session | no or expired session |
 | `missing_header` | 403 | every state change | no `X-Backpocket: 1` (nor the old `X-Homenet: 1`) |
 | `unknown_host` | 421 | everything | wrong `Host` header |
-| `password_required` | 400 | login | no password in the body |
-| `wrong_password` | 401 | login | |
-| `locked` | 429 | login | the router's login is locked; `retry_after_s` says for how long |
-| `login_check_failed` | 502 | login | the router's own login could not be run |
+| `password_required` | 400 | login, uninstall | no password in the body |
+| `wrong_password` | 401 | login, uninstall | |
+| `locked` | 429 | login, uninstall | the router's login is locked; `retry_after_s` says for how long |
+| `login_check_failed` | 502 | login, uninstall | the router's own login could not be run |
+| `busy` | 409 | system/update | a check or an install is running |
+| `no_update` | 409 | system/update/install | nothing on offer |
+| `version_changed` | 409 | system/update/install | the update on offer is another version than the one asked for |
 | `internal` | 500 | anywhere | the router failed (a full disk, say); the text says what |
 
 ## Deviations and additions (relative to the brief's contract)
@@ -399,8 +468,11 @@ mark are fine.
 17. **`CLIENTS_OFF`**: with `/data/backpocket/CLIENTS_OFF` present at start, the three endpoints answer `404 not_found` like
     an older build.
 
-### The rename (Backpocket 1.0)
+### Backpocket 1.0: the rename and the system endpoints
 
 18. **New wire names**: the header `X-Backpocket: 1` and the cookie `backpocket_session`. The old `X-Homenet: 1` and
     `homenet_session` are deprecated but still accepted, and login still sets `homenet_session` (first) next to the new
     cookie, because Pocket Router 1.0.6 uses the old names. Error texts say Backpocket; codes did not change.
+19. **The system endpoints are new** (`/api/v1/system`, `update/check`, `update/install`, `settings`, `uninstall`):
+    older builds answer `404 not_found` there, and clients hide what needs them. `bad_request` also covers the system
+    writes; `busy`, `no_update` and `version_changed` are new codes.

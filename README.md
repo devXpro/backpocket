@@ -1,61 +1,99 @@
 # Backpocket
 
-Root-level add-on for the ZTE U60 Pro 5G router: things the stock web admin cannot do, running on the router itself.
-It comes with a small web page on the router (`http://192.168.0.1:9191`) and an HTTP API that the iPhone app
-[Pocket Router](https://pocket-router.devxpro.net) uses: when Backpocket is on the router, the app shows its extra
-sections.
+Backpocket adds to the ZTE U60 Pro 5G router (MU5250) what its stock firmware cannot do, running on the router
+itself:
 
-> **Status.** In daily use on one router: U60 Pro with the stock firmware `BD_STDPLMU5250V1.0.0B02`. Other models and
-> firmware versions are untested. There is no installer yet: deployment is manual over ADB (see `docs/`). Backpocket
-> runs as root on your router: use it at your own risk. Not affiliated with ZTE.
+- **VPN home route.** Every device on the router's Wi-Fi goes to the internet through a WireGuard tunnel to your home
+  router, as if it were at home. A kill switch (IPv4 and IPv6) blocks traffic while the tunnel is down, and DNS goes
+  through the tunnel. Keep several profiles; add one from a photo of its QR code, a `.conf` file or pasted text.
+- **Devices.** Traffic per device (today, this month), live speed, and a speed limit per device, down and up. The
+  numbers come from the Wi-Fi driver, the only per-device counters on this router that see traffic the hardware
+  offload forwards.
+- **Its own page** at `http://192.168.0.1:9191`: sign in with the router's admin password.
+- **The iPhone app [Pocket Router](https://apps.apple.com/app/id6842612310)** ([site](https://pocket-router.devxpro.net))
+  finds Backpocket on the router and shows its sections.
+- **Updates over the air** from this repository's releases: signed, checked before they replace anything, and
+  downloaded only when you press Install (the router is often on paid mobile data). Stable or beta, your choice.
 
-## What it does
+## Install
 
-| Part | What it does |
-|---|---|
-| VPN | WireGuard full tunnel for every device on the router's Wi-Fi to a home router, with a fail-closed kill switch (IPv4 and IPv6) and DNS through the tunnel; several profiles (import from a QR photo, a file or pasted text) |
-| Devices | traffic per device from the Wi-Fi driver's own counters (today, this month, reset), live speed per device, and per-device speed limits (download and upload, from 100 kbit/s) |
+**Backpocket Setup** (macOS, Windows, Linux) installs it with one button. It uses the router's own USB debugging (ADB),
+which the router turns on when asked with your admin password, and a USB data cable (charge-only cables are common:
+if nothing is found, try another cable). Nothing is flashed or unlocked: Backpocket lives in one folder,
+`/data/backpocket`, and starts from one line in `/etc/rc.local`. You can remove it at any time, from its page or with
+Backpocket Setup. See `docs/setup.md`.
 
-Why the Wi-Fi driver: on this router Qualcomm's hardware offload carries forwarded traffic past the kernel, so
-conntrack, iptables and the interface counters see only a few percent of it, and so do the stock firmware's own
-per-device statistics. The driver's station counters match the modem's.
+Moving from a hand-made install in `/data/homenet` (Backpocket's old name)? Setup moves it, settings and all.
 
-More root features (for example eSIM and SIM management) will live here as further parts.
+## Routers and firmware
 
-## How it fits on the router
+| Router | Firmware | |
+|---|---|---|
+| U60 Pro, MU5250 | STD_PL B02 (`BD_STDPLMU5250V1.0.0B02`) | tested |
+| MU5250 | CN B28 and later, HK B04 | the stock USB debugging call was removed: Setup cannot install |
+| MU5252 | any | the stock call is refused: not supported |
+| MU5250 | any other | unknown: Setup checks for the stock call and asks before it goes on |
 
-- One binary, `/data/backpocket/backpocket` (`serve` runs the API, the page, the tunnel, the counters and the limits), and a
-  launcher `/data/backpocket/start.sh`, started from `/etc/rc.local`. All state lives in `/data/backpocket`.
-- Off switches, files in `/data/backpocket`: `DISABLE` (no autostart at the next boot), `CLIENTS_OFF` (no counting and
-  no limits), `SHAPER_DRY_RUN` (limits are only logged).
-- The API checks the router's own admin password through the stock login and never stores it. The page and the API
-  accept only the router's own address in the `Host` header and need a CSRF header for every change.
-- Speed limits use `tc` on the Wi-Fi interfaces and an unused `ifb`. While a limit is set and the tunnel is off, the
-  hardware accelerator is switched off through the firmware's own function, as the stock speed limit does; the stock
-  speed limit and Power Saving always win.
+**Firmware updates** rewrite `/etc/rc.local`, so Backpocket no longer starts afterwards; its folder and settings stay.
+Run Backpocket Setup's **Repair** to put the autostart back. A newer firmware may also remove USB debugging, and then
+Setup cannot reach the router at all, so Setup offers to turn the router's automatic firmware updates off.
+
+## Safety
+
+- Backpocket writes only to `/data/backpocket` and one line of `/etc/rc.local`. It never touches partitions, the boot
+  chain, stock services, the USB settings, firmware updates or the ZTE cloud, and it adds no SSH server.
+- It never restarts the router. A broken Backpocket leaves a working stock router: an update that does not start is
+  rolled back to the previous build within minutes; a build that keeps crashing is stopped until the next boot; and
+  after three boots in a row without a healthy start Backpocket turns itself off until Setup's Repair or a reinstall.
+- With the VPN on, the kill switch holds the devices' traffic whenever the tunnel is down, also while Backpocket is
+  stopped: that is its job. Turn the VPN off on the page. If Backpocket itself is broken and the page does not
+  answer, three restarts of the router turn it off.
+- Updates are signed with an ed25519 key; the router checks the signature, every file's size and sha256 and the new
+  build's self-test before it swaps anything, and keeps the previous build.
+- The page and the API check the admin password with the router's own login (and its lockout) and never store it.
+- Backpocket runs on the router with full system rights. Install it only on a router that is yours, and use it at your
+  own risk.
+
+## Remove
+
+On the page: **System → Remove Backpocket**, with the admin password. Or Backpocket Setup's **Remove**. Both undo
+Backpocket's changes (the tunnel and its kill switch, the speed limits) and delete its folder and its `/etc/rc.local`
+line; restart the router afterwards. The router is then exactly as before.
+
+## Build from source
+
+Go 1.25.9 (as in `go.mod`), no cgo.
+
+```sh
+go test ./...                # the launcher's tests need dash or another POSIX sh
+golangci-lint run ./...
+scripts/release.sh 1.0.0 --unsigned   # dist/payload: the router binary, the launcher, the manifest
+```
+
+The build is reproducible: the same commit and Go version give the same bytes, so anyone can check a release against
+its manifest. Releases are cut as in `RELEASING.md`.
 
 ## Layout
 
-- `cmd/backpocket`: the binary (`plan`, `up`, `down`, `status`, `serve`).
-- `internal/`: `wgconf`, `tunnel`, `firewall`, `profiles`, `daemon` (HTTP API and page), `auth` (stock admin login
-  check), `qr`, `atomicfile`, `clients` (per-device counters), `shaper` (per-device speed limits), `fakerouter` (the
-  test double of the router).
-- `deploy/start.sh`: the boot launcher.
+- `cmd/backpocket`: the router binary. `serve` is the daemon (the page, the API, the tunnel, the counters, the limits,
+  the updater); `version`, `selftest`, `selfcheck`, `hook`, `migrate` and `uninstall` are the installer's commands;
+  `plan`, `up`, `down` and `status` are the tunnel's tools.
+- `cmd/bp-sign`: makes and signs release manifests.
+- `deploy/start.sh`: the launcher, with the crash, rollback and boot guards.
+- `internal/`: `daemon` (the API and the page), `tunnel`, `firewall`, `wgconf`, `profiles`, `qr`, `auth` (the stock
+  login check), `clients` (per-device counters), `shaper` (speed limits), `update` (updates over the air), `install`
+  (the hook, the checks, the move from `/data/homenet`, the uninstall), `device`, `layout`, `buildinfo`, `atomicfile`,
+  and `fakerouter`, the test double of the router.
 
 ## Docs
 
-- `API.md`: the HTTP contract that Pocket Router depends on. Changes are additive only.
-- `docs/history/deploy-profiles.md`: deploy, rollback and the leak checklist of the VPN profiles build.
-- `docs/history/deploy-clients.md`: read-only checks, dry run, deploy, checklist and rollback of the Devices build, with the
-  first deploy's results.
+- `API.md`: the HTTP API the app, the page and Setup use. Changes are additive only.
+- `docs/router-cli.md`: the router commands Backpocket Setup runs.
+- `RELEASING.md`: cutting a beta, promoting it to stable, rotating the signing key.
+- `docs/history/`: the hand deploys from before the first release.
 
-## Build and check
+## Licence
 
-```sh
-go test ./...
-golangci-lint run ./...
-GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/backpocket-linux-arm64 ./cmd/backpocket
-```
+MIT, see `LICENSE`.
 
-The build is reproducible: the sha256 of each deployed binary is recorded in its `docs/history/deploy-*.md`, and the deployed
-sources carry a `homenet-deployed-<date>` tag.
+Backpocket is not affiliated with, endorsed by or sponsored by ZTE. ZTE and U60 Pro are trademarks of their owners.
