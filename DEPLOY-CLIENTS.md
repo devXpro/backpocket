@@ -8,31 +8,16 @@ time window and the router in hand, and only one agent may work on the router at
 
 | File | Size | sha256 |
 |---|---|---|
-| New `bin/homenet-linux-arm64` → `/data/homenet/homenet` | **not built yet** (see below) | **record here after the build** |
+| New `bin/homenet-linux-arm64` → `/data/homenet/homenet` | 7864504 bytes | `1107feb731ceb2170c10bf11941570aae5922ba20f68fe8c93c1449aa09abe80` |
 | `deploy/start.sh` → `/data/homenet/start.sh` | 1845 bytes | `ad35785ce85bd2656856c8a0adf0d6ba7f1f1dcf594d571ba53165b578f94bfa`: unchanged, already on the router, do not push |
 | Deployed binary now (rollback, the profiles build) | 7405752 bytes | `4317268d541f40bf37d4a55a28b3f275b946cd0a5a1e68818bc425cc6372d4b9` |
 
 - **Only the binary changes.** `start.sh` is the same file as since 2026-12-04; the new part needs no boot hook (it
   writes nothing at boot and its rules are rebuilt by the daemon).
-- **The binary could not be built on 2026-12-23**: the Mac's module cache lacks modules the repository already pinned
-  before this branch (`github.com/makiuchi-d/gozxing v0.1.1`, `golang.org/x/crypto v0.31.0`, `x/net v0.33.0`,
-  `x/sync v0.10.0`, `x/sys v0.28.0`, `x/text v0.21.0`), and the build was done offline (`GOPROXY=off`, no
-  downloads on mobile data). This branch adds no module. On a connection that may download a few MB, run in the repo:
-
-  ```sh
-  go mod download
-  go test ./... && golangci-lint run ./...
-  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/homenet-linux-arm64 ./cmd/homenet
-  shasum -a 256 bin/homenet-linux-arm64; rm bin/homenet-linux-arm64
-  GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/homenet-linux-arm64 ./cmd/homenet
-  shasum -a 256 bin/homenet-linux-arm64; wc -c bin/homenet-linux-arm64
-  ```
-
-  Both sums must match (the build is reproducible); write the sum and size into the table above.
-- What was checked offline instead: a scratch copy outside the repository, with the missing `x/*` modules replaced by
-  newer cached versions and the QR decoder stubbed, passes `go test ./...` (the QR tests skipped) and cross-compiles
-  for linux/arm64 reproducibly. In the repository itself, `internal/clients` and `internal/shaper` pass their tests
-  and `golangci-lint` with 0 issues.
+- Build: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/homenet-linux-arm64
+  ./cmd/homenet` with go1.25.9 at commit `858cbc4` (branch `clients`); two clean builds give the same sha256.
+  `go test ./...` passes and `golangci-lint run ./...` reports 0 issues. This branch adds no module; the growth
+  (+459 KB over the profiles build) is the two new packages and the page.
 
 ## New files on the router
 
@@ -40,7 +25,7 @@ All in `/data/homenet`, nothing elsewhere:
 
 | File | What |
 |---|---|
-| `clients.json` | counters per MAC (today, this period, last reset, last seen), saved limits, the last raw station readings; written every 10 min, on SIGTERM, and right after a reset or limit change (0600, atomic) |
+| `clients.json` | counters per MAC (today, this period, last reset, last seen), saved limits, the last raw station readings, the last UTC offset and clear day read from the router (so a restart while ubus is not ready never rolls the counters over on a guess); written every 10 min, on SIGTERM, and right after a reset or limit change (0600, atomic) |
 | `shaper.json` | `{"accelerator_off_by_homenet": true|false}`: whether homenet switched the accelerator off, so it switches it back on after a restart |
 | `CLIENTS_OFF` (the owner creates it) | at serve's start: no counting, no limits, `/api/v1/clients` answers 404 (the app hides the features) |
 | `SHAPER_DRY_RUN` (the owner creates it) | at serve's start: the limits' commands are only logged (`shaper dry run: …` in `serve.log`); counting is real. Same as the `-shaper-dry-run` flag. |
@@ -94,7 +79,7 @@ device log, and compare with what the code expects. Stop and fix the code if one
 
 ## Deploy
 
-1. Build and record the sha256 as above. Copy the binary as in `DEPLOY-PROFILES.md` steps 3-5 (only the binary:
+1. Build (or take the built binary) and check its sha256 is `1107feb7…a09abe80`. Copy the binary as in `DEPLOY-PROFILES.md` steps 3-5 (only the binary:
    `homenet.new`, sha256 check, `chmod 755`, `cp -p homenet homenet.prev` and check it is `4317268d…`, then `mv`).
 2. **Dry run first**: `adb exec-out touch /data/homenet/SHAPER_DRY_RUN`, then stop serve by its pid as in
    `DEPLOY-PROFILES.md` step 6; the launcher starts the new binary within 5 s.
