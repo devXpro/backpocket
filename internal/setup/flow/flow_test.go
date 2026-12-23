@@ -3,6 +3,7 @@ package flow_test
 import (
 	"archive/zip"
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"slices"
@@ -617,4 +618,51 @@ func TestRestoresOverADBWhenTheNetworkIsGone(t *testing.T) {
 	if h.w.USBMode != "user" || !slices.Equal(h.w.USBSets, []string{"debug", "user"}) {
 		t.Fatalf("mode %q, sets %v", h.w.USBMode, h.w.USBSets)
 	}
+}
+
+// hook install refuses an rc.local that isn't shaped like the stock file.
+// On a fresh router the copied files come off again; no reboot, USB back.
+func TestUnusualRCLocalOnFreshRouter(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) { w.UnusualRC = true })
+	h.connect("install")
+	h.answer(h.expect("ready"), "install", withOption("autoUpdatesOff", true))
+	failed := h.expect("failed")
+	if failed.Error == nil || failed.Error.Key != "err.rclocal_unusual" {
+		t.Fatalf("error %+v", failed.Error)
+	}
+	for _, p := range h.w.Paths() {
+		if strings.HasPrefix(p, "/data/") || strings.HasPrefix(p, "/tmp/") {
+			t.Fatalf("left on the router: %s", p)
+		}
+	}
+	h.w.Lock()
+	if h.w.Rebooted != 0 || h.w.Hook != "absent" || h.w.AutoUpdate != "1" {
+		t.Errorf("router changed: %s", "rebooted="+fmt.Sprint(h.w.Rebooted)+" hook="+h.w.Hook+" auto="+h.w.AutoUpdate)
+	}
+	h.w.Unlock()
+	h.usbNormal()
+	h.answer(failed, "home")
+	h.expect("home")
+}
+
+// On a router that already had Backpocket, its files (and settings) stay.
+func TestUnusualRCLocalKeepsAnExistingInstall(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) {
+		w.InstallCurrent("0.0.0-dev", false)
+		w.Files["/data/backpocket/state.json"] = []byte(`{"enabled": true}`)
+		w.UnusualRC = true
+	})
+	h.connect("repair")
+	h.answer(h.expect("ready"), "install", withOption("autoUpdatesOff", true))
+	if f := h.expect("failed"); f.Error.Key != "err.rclocal_unusual" {
+		t.Fatalf("error %+v", f.Error)
+	}
+	if _, ok := h.file("/data/backpocket/state.json"); !ok {
+		t.Fatal("the owner's settings were removed")
+	}
+	if h.w.Rebooted != 0 {
+		t.Fatal("rebooted")
+	}
+	h.usbNormal()
+	h.noStagedFiles()
 }

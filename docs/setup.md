@@ -37,9 +37,14 @@ the router's own features: the admin login, the stock USB debugging (ADB) call, 
    (`migrate` would refuse with `backpocket_running`; `hook install` still drops the old hook line).
 9. **Install:** `mkdir -p /data/backpocket`; each file goes `mv /tmp/... /data/backpocket/<name>.new` (a copy:
    different filesystems), then `mv <name>.new <name>` (a rename that never touches a running binary or launcher);
-   `backpocket migrate` when planned; `backpocket hook install` (it also clears `DISABLE`, `STOP` and `failed-boots`,
-   which lifts the boot guard); when ticked (default) and on, Automatic Updates off with the stock call
-   `ubus call zwrt_zte_dm set_update_mode '{"dm_update_mode":"0"}'` and a read-back; `rm -rf /tmp/backpocket-setup`.
+   `backpocket migrate` when planned; `backpocket hook install` (it also clears `DISABLE`, `STOP`, `failed-boots` and
+   the update leftovers, which lifts the boot guard); when ticked (default) and on, Automatic Updates off with the
+   stock call `ubus call zwrt_zte_dm set_update_mode '{"dm_update_mode":"0"}'` and a read-back;
+   `rm -rf /tmp/backpocket-setup`. If `hook install` refuses with `rclocal_unusual` (rc.local isn't shaped like the
+   stock file, and the core changed nothing), the install stops like on a `selfcheck` problem: on a router that had
+   no Backpocket before, `backpocket uninstall` takes the copied files off again (an existing install, or settings
+   migrated from `/data/homenet`, stay); no reboot; the USB mode goes back; the page asks for diagnostics and a
+   GitHub issue.
 10. **Restart** with the stock web's call `ubus call zwrt_mc.device.manager device_reboot '{"moduleName":"web"}'`
     (it also puts the USB port back to normal), wait for the router to go down and come back, then sign in to
     `:9191` with the same password and check that `/api/v1/system` reports the version just installed.

@@ -339,6 +339,9 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 	case "hook status":
 		return jsonOut(map[string]any{"hook": hookState(w.Hook), "changed": false}), 0, nil
 	case "hook install":
+		if w.UnusualRC {
+			return fail("rclocal_unusual", "/etc/rc.local is not shaped like the stock file")
+		}
 		if !w.exists("/data/backpocket") {
 			return fail("no_install", "/data/backpocket is missing")
 		}
@@ -354,6 +357,9 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 		}
 		return jsonOut(map[string]any{"hook": "installed", "changed": changed}), 0, nil
 	case "hook remove":
+		if w.UnusualRC {
+			return fail("rclocal_unusual", "/etc/rc.local is not shaped like the stock file")
+		}
 		changed := w.Hook != "absent"
 		w.Hook = "absent"
 		return jsonOut(map[string]any{"hook": "absent", "changed": changed}), 0, nil

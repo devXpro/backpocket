@@ -233,6 +233,7 @@
   "err.files": "Couldn't copy Backpocket into place. Try again.",
   "err.migrate": "Couldn't move the settings from the older version; it is still in place. Try again, or collect diagnostics.",
   "err.hook": "Couldn't turn on autostart. Try again; if it keeps failing, collect diagnostics.",
+  "err.rclocal_unusual": "Your router's startup file (/etc/rc.local) isn't shaped like the stock one, so Setup changed nothing in it, and Backpocket can't start by itself. Setup stopped here without restarting the router. Please collect diagnostics and open a GitHub issue with the zip.",
   "err.updates": "Couldn't turn off automatic firmware updates. Backpocket is in place; you can turn them off in the router's page and run Setup again.",
   "err.restart": "The router didn't take the restart. Restart it with its power button.",
   "err.not_back": "The router didn't come back on the network. Make sure this computer is on its Wi-Fi. If the router is still starting, give it a minute.",

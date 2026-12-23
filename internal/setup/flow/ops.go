@@ -198,6 +198,9 @@ func (e *Engine) install(ctx context.Context, kind string, r *Router, t Target) 
 		}
 		return nil
 	}); err != nil {
+		if errCode(err) == "rclocal_unusual" {
+			return s.unusualRCLocal(ctx, bin, current == "" && !legacy, err)
+		}
 		return fail("err.hook", err)
 	}
 	if turnOffUpdates {
@@ -374,4 +377,21 @@ func (e *Engine) remove(ctx context.Context, r *Router, t Target) error {
 		return err
 	}
 	return errBack
+}
+
+// unusualRCLocal handles "hook install" refusing an rc.local that isn't
+// shaped like the stock file (rclocal_unusual: the core changed nothing).
+// Backpocket couldn't start by itself, so the install stops like on a
+// selfcheck problem. On a router that had no Backpocket before, the files
+// just placed come off again with "backpocket uninstall", which leaves it as
+// it was. A router that already had one (or the old homenet, whose settings
+// moved over) keeps its files: removing them would delete the owner's
+// settings. No reboot; the deferred finish puts the USB mode back.
+func (s *session) unusualRCLocal(ctx context.Context, bin string, fresh bool, cause error) error {
+	if fresh {
+		if err := s.bp(ctx, bin, "uninstall", nil); err != nil {
+			return fail("err.rclocal_unusual", fmt.Errorf("%v; undoing the copy failed: %v", cause, err))
+		}
+	}
+	return fail("err.rclocal_unusual", cause)
 }

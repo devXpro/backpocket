@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -63,6 +64,24 @@ func lastLine(out string) string {
 	return out
 }
 
+// bpError is a router command's own failure: its stable code and message.
+type bpError struct {
+	Command, Code, Message string
+}
+
+func (e *bpError) Error() string {
+	return fmt.Sprintf("backpocket %s: %s: %s", e.Command, e.Code, e.Message)
+}
+
+// errCode returns the router command's error code in err, "" when there is none.
+func errCode(err error) string {
+	var e *bpError
+	if errors.As(err, &e) {
+		return e.Code
+	}
+	return ""
+}
+
 // bp runs one of Backpocket's router commands and decodes its JSON answer
 // into v (when not nil). A failure carries the command's error code.
 func (s *session) bp(ctx context.Context, bin string, args string, v any) error {
@@ -76,7 +95,7 @@ func (s *session) bp(ctx context.Context, bin string, args string, v any) error 
 			Message string `json:"message"`
 		}
 		if decodeJSON(res.Out, &e) == nil && e.Error != "" {
-			return fmt.Errorf("backpocket %s: %s: %s", args, e.Error, e.Message)
+			return &bpError{Command: args, Code: e.Error, Message: e.Message}
 		}
 		return fmt.Errorf("backpocket %s: exit %d: %s", args, res.Code, lastLine(res.Out))
 	}
