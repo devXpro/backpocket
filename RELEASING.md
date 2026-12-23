@@ -1,0 +1,111 @@
+# Releasing Backpocket
+
+Routers update themselves from the GitHub releases of `devXpro/backpocket`. This page is how to cut a beta, promote
+it to stable, and rotate the signing key. Only the maintainer does this; `scripts/release.sh` never publishes unless
+it is given `--publish`.
+
+## What a release is
+
+| Asset | What |
+|---|---|
+| `backpocket-linux-arm64` | the binary, built with `-trimpath`, `CGO_ENABLED=0`, no VCS stamp, the version and commit set by `-ldflags -X` |
+| `start.sh` | the launcher (`deploy/start.sh`) |
+| `manifest.json` | version, channel, date (the commit's), commit, supported models (`MU5250`), notes URL, and each file's name, sha256 and size |
+| `manifest.json.sig` | base64 ed25519 signatures over the manifest's exact bytes, one per line |
+
+- **Channels.** A router on `stable` takes the newest release that is not a pre-release; on `beta`, the newest of all.
+  "Newest" is by version, never by date, and a router never goes back to an older version. The channel is set on the
+  page (System) and kept in `/data/backpocket/channel`.
+- **What a router does:** it checks once a day (and when the owner presses Check for Updates), downloads only the
+  manifest and its signature, verifies them against the public keys built into the binary it runs
+  (`internal/update/keys.go`), and shows the size. Only Install (or auto-install, off by default) downloads the files;
+  each one must match the manifest's size and sha256, the new binary must pass its `selftest` and report the
+  manifest's version, and the launcher must pass `sh -n`. Then the swap, the restart, and the launcher's rollback if
+  the new build never gets healthy. A rolled-back version is never offered to that router again.
+- `dist/payload/` holds the four assets after a build; Backpocket Setup embeds them.
+- **Reproducible:** the same commit and Go version (the one in `go.mod`, 1.25.9) give the same bytes. To check a
+  release, run the dry run on its commit and compare the sha256 values with the manifest's.
+
+## Once: the release key
+
+The private key is an ed25519 seed that lives only in the macOS Keychain, item `backpocket-release-signing`. It never
+goes to a file or the screen: `bp-sign keygen` writes it only to a pipe, and the release script pipes it from the
+Keychain into `bp-sign`.
+
+```sh
+seed=$(go run ./cmd/bp-sign keygen 2>release-key.pub)   # the seed stays in this shell's memory
+printf 'add-generic-password -U -a backpocket -s backpocket-release-signing -w %s\n' "$seed" | security -i
+unset seed
+cat release-key.pub && rm release-key.pub                # the public key, nothing secret
+```
+
+`security -i` reads the command from the pipe, so the seed never appears in a process list. Back the seed up where
+you keep such secrets (a password manager, never a plain file). A lost key means no router can verify a release
+anymore until it is reinstalled with Backpocket Setup.
+
+Then put the public key **first** in `TrustedKeys` in `internal/update/keys.go`, drop `PlaceholderKey` from the list,
+commit. Builds that still carry only the placeholder verify no update at all, and `--publish` refuses to release when
+the signature does not verify with the keys in the source. The first build to ship with the real key goes to routers
+through Backpocket Setup (a router can only verify keys its own build knows).
+
+The first signing in a session may show the Keychain's dialog asking to let `security` read the item: allow it.
+
+## Cut a beta
+
+1. On the commit to release: `go test ./...` passes, `golangci-lint run ./...` reports 0 issues, the tree is clean,
+   and the commit is pushed (the release points the new tag at it).
+2. Dry run: `scripts/release.sh 1.1.0-beta.1 --beta`. It builds `dist/payload/`, signs, verifies against the keys
+   in the source and prints the sha256 values. Read the manifest.
+3. Publish: `scripts/release.sh 1.1.0-beta.1 --beta --publish`. It refuses a dirty tree, another Go version, an
+   existing tag or release, and a signature the routers would refuse, then runs `gh release create v1.1.0-beta.1
+   --prerelease` with the four assets and generated notes.
+4. On a router on the beta channel (the owner's): System, Check for Updates, Install. The page shows the download,
+   then Backpocket restarts into the new build; System shows the new version and "Updated from ...". If the new build
+   does not start, the launcher goes back to the old one within a few minutes and System says "Rolled back from
+   1.1.0-beta.1".
+
+Fix and repeat with `1.1.0-beta.2`, and so on.
+
+## Promote to stable
+
+Release the same commit again as the plain version:
+
+```sh
+git checkout <the beta's commit>
+scripts/release.sh 1.1.0            # dry run
+scripts/release.sh 1.1.0 --publish
+```
+
+The code is the same as the beta's; only the version string differs, so stable routers show `1.1.0` and beta routers
+move from `1.1.0-beta.N` to `1.1.0` too (a release is newer than its pre-releases). Flipping the beta's GitHub release
+to a full release (`gh release edit v1.1.0-beta.2 --prerelease=false`) also works, but then stable routers run a
+version called beta: prefer the rebuild.
+
+## A bad release
+
+- Delete it on GitHub (`gh release delete vX --cleanup-tag`): routers that have not installed it no longer see it.
+- Routers where it failed to start rolled back by themselves and will not take that version again.
+- Routers where it runs badly get the fix as a higher version: publish `X.Y.Z+1` (never reuse a version).
+
+## Rotate the signing key
+
+A router trusts only the keys of the build it runs, so the new key has to reach the routers before it signs alone.
+
+1. Make the new key as above, in a new Keychain item (say `backpocket-release-signing-2`).
+2. Put its public key first in `TrustedKeys`, keep the old one second, commit.
+3. Release with both signatures for a while: `BACKPOCKET_SIGNING_ITEMS="backpocket-release-signing-2
+   backpocket-release-signing" scripts/release.sh ...`. Every router verifies it, whichever key it knows, and installs
+   the build that trusts the new key.
+4. When the routers you care about run such a build (a few releases later), sign with the new item only, remove the
+   old key from `TrustedKeys`, and delete the old Keychain item.
+
+If the old key leaked, skip step 3's grace period: remove the old key at once and reinstall routers with Backpocket
+Setup.
+
+## Notes
+
+- Checks use GitHub's REST API without a token: 60 requests an hour per IP address. Behind a carrier's NAT the quota is
+  shared; a router that hits it says so and tries again an hour later.
+- `start.sh` is swapped together with the binary, but the running launcher keeps its old copy until the next boot.
+  Keep the launcher's protocol (`internal/layout`: `pending-update`, `rolled-back`, `stopped`, `failed-boots`, `STOP`,
+  `DISABLE`) compatible between releases.

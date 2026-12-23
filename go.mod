@@ -4,6 +4,7 @@ go 1.25.9
 
 require (
 	github.com/makiuchi-d/gozxing v0.1.1
+	golang.org/x/crypto/x509roots/fallback v0.0.0-20260721213823-31914c699bfc
 	golang.org/x/sys v0.28.0
 	golang.zx2c4.com/wireguard/wgctrl v0.0.0-20241231184526-a9ab2273dd10
 )

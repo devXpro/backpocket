@@ -44,9 +44,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
+	_ "golang.org/x/crypto/x509roots/fallback" // CA roots only if the router's own bundle is missing
 	"golang.zx2c4.com/wireguard/wgctrl"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
@@ -54,11 +56,13 @@ import (
 	"github.com/devXpro/backpocket/internal/buildinfo"
 	"github.com/devXpro/backpocket/internal/clients"
 	"github.com/devXpro/backpocket/internal/daemon"
+	"github.com/devXpro/backpocket/internal/device"
 	"github.com/devXpro/backpocket/internal/install"
 	"github.com/devXpro/backpocket/internal/layout"
 	"github.com/devXpro/backpocket/internal/profiles"
 	"github.com/devXpro/backpocket/internal/shaper"
 	"github.com/devXpro/backpocket/internal/tunnel"
+	"github.com/devXpro/backpocket/internal/update"
 	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
@@ -177,6 +181,17 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 	} else {
 		logger.Printf("CLIENTS_OFF found: no traffic counting, no speed limits")
 	}
+	quit := make(chan string, 2) // "update": the new build is in place; "uninstall": the owner removes Backpocket
+	leave := func(why string) {
+		select {
+		case quit <- why:
+		default:
+		}
+	}
+	updater, err := setupSystem(d, dir, version, commit, logger, leave)
+	if err != nil {
+		return err
+	}
 	if err := os.WriteFile(pidPath, []byte(strconv.Itoa(os.Getpid())+"\n"), 0o600); err != nil {
 		return err
 	}
@@ -211,23 +226,30 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 	}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
+	go updater.Run(stop)
 	logger.Printf("serving http://%s (folder %s)", listen, dir)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	deadline := time.NewTimer(startupLimit)
 	defer deadline.Stop()
+	why := ""
 	for running := true; running; {
 		select {
 		case <-applied: // serving and the saved state applied: the start-up is over
 			applied = nil
 			deadline.Stop()
-			healthy(dir, version, logger)
+			_ = os.Remove(filepath.Join(dir, layout.FailedBoots)) // this boot no longer counts as failed
+			updater.Started()                                     // confirms an update: no rollback from now on
+			logger.Printf("healthy: %s serves its page and its start-up is done", version)
 		case <-deadline.C:
 			err = fmt.Errorf("start-up did not finish within %s", startupLimit)
 			running = false
 		case s := <-sig:
 			logger.Printf("got %s, exiting", s)
+			running = false
+		case why = <-quit:
+			logger.Printf("exiting for the %s", why)
 			running = false
 		case err = <-errc:
 			running = false
@@ -241,17 +263,123 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 	case <-counted:
 	case <-ctx.Done():
 	}
-	if exists(filepath.Join(dir, layout.Stop)) {
+	switch {
+	case why == "uninstall":
+		waitFor(20*time.Second, watched, shaped) // no repair may run while everything goes
+		res, err := install.Real(timeoutRunner{timeout: 10 * time.Second}, logger).Uninstall()
+		logger.Printf("uninstall: removed %v (%v)", res.Removed, err)
+		return nil // the folder is gone; the launcher was stopped
+	case exists(filepath.Join(dir, layout.Stop)):
 		logger.Printf("STOP found: undoing the tunnel, the speed limits and the accelerator")
-		waitFor(20*time.Second, watched, shaped) // no repair may run while they go
+		waitFor(20*time.Second, watched, shaped)
 		install.Teardown(timeoutRunner{timeout: 10 * time.Second}, logger, filepath.Join(dir, layout.ShaperState))
-	} else {
+	default:
 		logger.Printf("exiting; the tunnel and the speed limits stay as they are")
 	}
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
 	}
 	return err
+}
+
+// setupSystem adds the version, the updater and the uninstall to the daemon.
+func setupSystem(d *daemon.Daemon, dir, version, commit string, logger *log.Logger, leave func(string)) (*update.Updater, error) {
+	keys, err := update.ParseKeys(update.TrustedKeys)
+	if err != nil {
+		return nil, err
+	}
+	dev := deviceInfo(timeoutRunner{timeout: 10 * time.Second})
+	u := &update.Updater{
+		Dir: dir, API: update.DefaultAPI, Client: &http.Client{CheckRedirect: update.RequireHTTPS}, Keys: keys,
+		Current: version, Model: func() string { return dev().Model }, Now: time.Now, Log: logger,
+		Selftest: selftestBinary, Syntax: shellSyntax, Free: freeSpace,
+		Exit: func() { leave("update") },
+	}
+	u.Load()
+	d.System = &daemon.System{
+		Version: version, Commit: commit, Started: time.Now(), Updater: u, Device: dev,
+		Hook: func() string {
+			rc, err := os.ReadFile("/etc/rc.local")
+			if err != nil {
+				return install.HookAbsent
+			}
+			return install.HookState(rc)
+		},
+		RouterUptime: routerUptime,
+		Uninstall:    func() { leave("uninstall") },
+	}
+	return u, nil
+}
+
+// deviceInfo reads the model and firmware once; while ubus does not answer
+// (right after a boot) it asks again, at most once a minute.
+func deviceInfo(r device.Runner) func() device.Info {
+	var (
+		mu   sync.Mutex
+		info device.Info
+		ok   bool
+		last time.Time
+	)
+	return func() device.Info {
+		mu.Lock()
+		defer mu.Unlock()
+		if !ok && time.Since(last) > time.Minute {
+			last = time.Now()
+			if i, err := device.Read(r); err == nil {
+				info, ok = i, true
+			}
+		}
+		return info
+	}
+}
+
+// routerUptime reads the seconds since the router booted.
+func routerUptime() int64 {
+	b, err := os.ReadFile("/proc/uptime")
+	if err != nil {
+		return 0
+	}
+	f, _, _ := strings.Cut(string(b), ".")
+	n, _ := strconv.ParseInt(strings.TrimSpace(f), 10, 64)
+	return n
+}
+
+// selftestBinary runs a downloaded build's self-test and returns the
+// version it reports.
+func selftestBinary(bin string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, bin, "selftest").Output()
+	if err != nil {
+		return "", err
+	}
+	var r struct {
+		OK      bool   `json:"ok"`
+		Version string `json:"version"`
+	}
+	if json.Unmarshal(out, &r) != nil || !r.OK {
+		return "", fmt.Errorf("unexpected answer %q", out)
+	}
+	return r.Version, nil
+}
+
+// shellSyntax checks a launcher with the router's own shell.
+func shellSyntax(script string) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, "/bin/sh", "-n", script).CombinedOutput(); err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+// freeSpace returns the bytes free to us on dir's filesystem.
+func freeSpace(dir string) (int64, error) {
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(dir, &st); err != nil {
+		return 0, err
+	}
+	return int64(uint64(st.Bavail) * uint64(st.Bsize)), nil
 }
 
 // listenRetry binds the page's address, retrying for a minute: right after a
@@ -267,19 +395,6 @@ func listenRetry(addr string, logger *log.Logger) (net.Listener, error) {
 		}
 		time.Sleep(2 * time.Second)
 	}
-}
-
-// healthy marks the end of a good start-up for the launcher: this boot no
-// longer counts as failed, and an update that brought this build is
-// confirmed (the launcher no longer rolls it back).
-func healthy(dir, version string, logger *log.Logger) {
-	_ = os.Remove(filepath.Join(dir, layout.FailedBoots))
-	pending := filepath.Join(dir, layout.PendingUpdate)
-	if b, err := os.ReadFile(pending); err == nil {
-		logger.Printf("update confirmed (%s)", strings.TrimSpace(string(b)))
-		_ = os.Remove(pending)
-	}
-	logger.Printf("healthy: %s serves its page and its start-up is done", version)
 }
 
 // waitFor waits until every channel is closed, at most limit.

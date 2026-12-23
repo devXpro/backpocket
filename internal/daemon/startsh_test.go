@@ -23,6 +23,7 @@ import (
 	"github.com/devXpro/backpocket/internal/install"
 	"github.com/devXpro/backpocket/internal/profiles"
 	"github.com/devXpro/backpocket/internal/tunnel"
+	"github.com/devXpro/backpocket/internal/update"
 )
 
 // The boot script (deploy/start.sh) runs for real, under dash when the system
@@ -407,5 +408,36 @@ func TestLauncherRunsServeWithItsFolder(t *testing.T) {
 	}
 	if b.file("failed-boots") != "<none>" {
 		t.Error("a healthy start must leave no failed boot")
+	}
+}
+
+// The updater's swap and the launcher's rollback together: a new build that
+// never starts leaves the old build and launcher in place again.
+func TestUpdateSwapThenLauncherRollback(t *testing.T) {
+	b := newBoot(t, "")
+	b.build("backpocket", "old", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
+	b.put("start.sh", "old launcher\n")
+	b.build("downloaded-binary", "new", 1, 1, "")
+	b.put("downloaded-launcher", "new launcher\n")
+	oldBinary := b.file("backpocket")
+	if err := update.Swap(b.dir, filepath.Join(b.dir, "downloaded-binary"), filepath.Join(b.dir, "downloaded-launcher"), "from=1.0.0 to=1.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	if b.file("start.sh") != "new launcher" || b.file("pending-update") != "from=1.0.0 to=1.0.1" {
+		t.Fatalf("after the swap: start.sh %q, pending %q", b.file("start.sh"), b.file("pending-update"))
+	}
+	log := b.start()
+	want := []string{"new", "sleep:5", "new", "sleep:10", "new", "sleep:20", "new", "sleep:40", "new", "sleep:5", "old"}
+	if got := b.lines(); !slices.Equal(got, want) {
+		t.Errorf("starts %q, want %q\n%s", got, want, log)
+	}
+	for name, content := range map[string]string{"backpocket": oldBinary, "start.sh": "old launcher", "backpocket.prev": "<none>",
+		"start.sh.prev": "<none>", "pending-update": "<none>"} {
+		if got := b.file(name); got != content {
+			t.Errorf("%s = %q, want %q", name, got, content)
+		}
+	}
+	if !strings.HasPrefix(b.file("rolled-back"), "from=1.0.0 to=1.0.1 at=") {
+		t.Errorf("rolled-back = %q", b.file("rolled-back"))
 	}
 }

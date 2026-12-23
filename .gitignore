@@ -17,3 +17,6 @@
 .idea/
 .vscode/
 *.swp
+
+# Release output (scripts/release.sh)
+/dist/
