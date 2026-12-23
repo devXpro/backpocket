@@ -42,6 +42,7 @@ const (
 	ReconcileEvery = 10 * time.Second
 	watchChecks    = 3
 	watchEvery     = 10 * time.Second
+	maxBackoff     = 30 // reconciles (5 min) between retries of a failed re-apply
 )
 
 // States and pause reasons, as the API shows them.
@@ -90,7 +91,9 @@ type Shaper struct {
 
 	// owned by the Run goroutine
 	applied  string // signature of the limits now applied; "" = none
-	failed   string // signature whose apply failed; retried only after an owner's change
+	failed   string // signature of an owner's change whose apply failed; retried only after the next change
+	retryIn  int    // reconciles to wait before retrying a failed re-apply of unchanged limits
+	backoff  int    // the next wait, doubling up to maxBackoff
 	ownAccel bool   // homenet switched the accelerator off
 	dryAccel *bool  // dry run: what the accelerator would be
 	errOnce  string
@@ -172,7 +175,7 @@ func (s *Shaper) safeReconcile() {
 func (s *Shaper) Reconcile() {
 	s.init()
 	if s.retry.Swap(false) {
-		s.failed = ""
+		s.failed, s.retryIn, s.backoff = "", 0, 0
 	}
 	qd, err := s.qdiscs()
 	if err != nil {
@@ -209,7 +212,13 @@ func (s *Shaper) Reconcile() {
 		s.setStatus(Status{State: StatePaused, Reason: ReasonApplyFailed, Accelerator: accel})
 		return
 	}
+	if s.retryIn > 0 && sig == s.applied {
+		s.retryIn--
+		s.setStatus(Status{State: StatePaused, Reason: ReasonApplyFailed, Accelerator: accel})
+		return
+	}
 	accelOff := !s.TunnelOn()
+	owner := sig != s.applied
 	rules := sig != s.applied || !s.DryRun && !p.present(qd, ifaces) // rules to (re)build
 	changed := sig != s.applied || (accelOff && accel)               // an owner's change or the accelerator going off
 	if !rules && !changed {
@@ -245,16 +254,24 @@ func (s *Shaper) Reconcile() {
 		err = errors.New("the internet stopped answering after the change")
 	}
 	if err != nil {
-		s.Log.Printf("shaper: apply failed, limits paused until the next change: %v", err)
 		if qd2, qerr := s.qdiscs(); qerr == nil {
 			s.teardown(qd2, s.Ifaces())
 		}
-		s.applied, s.failed = "", sig
 		accel = s.restoreAccel(s.accelOn())
+		if owner {
+			// The owner's change broke something: wait for the next change.
+			s.Log.Printf("shaper: apply failed, limits paused until the next change: %v", err)
+			s.applied, s.failed = "", sig
+		} else {
+			// The same limits worked before (a Wi-Fi restart raced us, a flaky link): try again later.
+			s.backoff = min(max(2*s.backoff, 1), maxBackoff)
+			s.retryIn = s.backoff
+			s.Log.Printf("shaper: re-applying failed, limits paused, retrying in %s: %v", time.Duration(s.backoff)*ReconcileEvery, err)
+		}
 		s.setStatus(Status{State: StatePaused, Reason: ReasonApplyFailed, Accelerator: accel})
 		return
 	}
-	s.applied = sig
+	s.applied, s.retryIn, s.backoff = sig, 0, 0
 	s.setStatus(Status{State: StateActive, Accelerator: accel})
 }
 

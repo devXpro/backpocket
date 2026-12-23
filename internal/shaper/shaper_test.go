@@ -409,3 +409,66 @@ func TestAcceleratorTurnedBackOnByOthers(t *testing.T) {
 		t.Fatalf("writes %v, probes %d", w, e.probes-probes)
 	}
 }
+
+func TestFailedReapplyRetriesWithBackoff(t *testing.T) {
+	e := newEnv(t)
+	e.limits[mac] = clients.Limit{DownKbps: 2000}
+	e.reconcile()
+	// A Wi-Fi restart recreates wlan2 and races the re-apply.
+	e.r.qd["wlan2"] = []qdisc{{"mq", "0:", "root"}}
+	e.r.fail = "dev wlan2 root handle 1:"
+	e.reconcile()
+	if st := e.s.Status(); st.State != StatePaused || st.Reason != ReasonApplyFailed || ours(e.r.qd, e.s.Ifaces()) || !e.r.accelOn() {
+		t.Fatalf("status %+v, rules %v, accelerator %v", st, e.r.qd, e.r.accelOn())
+	}
+	e.r.fail = ""
+	if w := e.reconcile(); len(w) != 0 { // backoff: one tick
+		t.Fatalf("retried at once: %v", w)
+	}
+	e.reconcile()
+	if e.s.Status().State != StateActive || !ownsRoot(e.r.qd["wlan2"]) || e.r.accelOn() {
+		t.Fatalf("after the retry: %+v %v", e.s.Status(), e.r.qd["wlan2"])
+	}
+	// Failing again and again: the wait doubles.
+	e.r.qd["wlan2"] = []qdisc{{"mq", "0:", "root"}}
+	e.r.fail = "dev wlan2 root handle 1:"
+	waits := []int{}
+	for range 4 {
+		e.reconcile() // the failing try
+		n := 0
+		for e.s.retryIn > 0 {
+			e.reconcile()
+			n++
+		}
+		waits = append(waits, n)
+	}
+	if fmt.Sprint(waits) != "[1 2 4 8]" {
+		t.Fatalf("waits %v", waits)
+	}
+	// An owner's change retries at once.
+	e.r.fail = ""
+	e.reconcile()
+	e.s.Kick(true)
+	e.reconcile()
+	if e.s.Status().State != StateActive {
+		t.Fatalf("owner's change: %+v", e.s.Status())
+	}
+}
+
+func TestFailedAcceleratorReoffRetries(t *testing.T) {
+	e := newEnv(t)
+	e.limits[mac] = clients.Limit{DownKbps: 2000}
+	e.reconcile()
+	// After a WAN reconnect the firmware turned the accelerator on; the link is flaky right then.
+	e.r.uci["zwrt_router.tmp_router.close_ipa_acce"] = "0"
+	e.probe = []error{nil, errors.New("timeout"), errors.New("timeout"), errors.New("timeout")}
+	e.reconcile()
+	if st := e.s.Status(); st.Reason != ReasonApplyFailed || ours(e.r.qd, e.s.Ifaces()) || !e.r.accelOn() || e.s.failed != "" {
+		t.Fatalf("status %+v, failed %q", st, e.s.failed)
+	}
+	e.reconcile() // backoff
+	e.reconcile() // retry: the link is fine now
+	if e.s.Status() != (Status{State: StateActive, Accelerator: false}) || !ownsRoot(e.r.qd["wlan2"]) {
+		t.Fatalf("after the retry: %+v", e.s.Status())
+	}
+}
