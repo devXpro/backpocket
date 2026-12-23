@@ -74,6 +74,16 @@ Pocket Router shows it (Devices list: live speed; device page: usage counter wit
    Rollback with `.prev` copies. Record the binary's sha256 (reproducible build, as in README).
 5. Tests: deltas (re-association, band hop, counter going down), day and month rollovers, manual reset, persistence
    round trip, API (auth, CSRF, Host, errors), shaper command lists, pause and watchdog with fakes.
+6. The page (`internal/daemon/index.html`, `GET /`) becomes the one place for everything Backpocket adds (owner's
+   wish): title "Backpocket", a "VPN" section (today's content and behaviour, unchanged) and a "Devices" section:
+   every client sorted by this month's usage, with its name, live ↓/↑ speed (poll `GET /api/v1/clients` every
+   `interval_s` only while the page is visible), today and this month, a reset button (with `confirm()`), and the
+   speed limit (download and upload selects: No limit, 1, 2, 5, 10, 20, 50 Mbit/s), plus a line when limits are
+   paused and why. Vanilla JS in the existing style, no external resources, works on an iPhone screen. Same strings
+   in English as the app. Future Backpocket components add their own section here.
+7. Names for the page: read them on the router with ubus as root (`zwrt_router.api router_get_modified_lan_hostname`
+   first, then the `hostname` of `router_wireless_access_list` / `router_lan_access_list`), refreshed every minute,
+   and return them as the optional `name` field (the app keeps its own names).
 
 ## Contract (`/api/v1`, session cookie required; POSTs need `X-Homenet: 1`)
 
@@ -101,6 +111,7 @@ Pocket Router shows it (Devices list: live speed; device page: usage counter wit
 - `month` counts from the later of the period start and the last manual reset; `today` from the later of local
   midnight and the last reset. `counting_since` (RFC 3339, UTC) is where `month` starts.
 - `limit` absent = none; a direction at 0 = unlimited.
+- `name` (optional): the router's name for the device (user-set, else DHCP hostname); absent when unknown.
 
 `POST /api/v1/clients/reset` `{"mac": "aa:bb:…"}` (any case) → 200 the client, counters zeroed. 400 `bad_request`,
 404 `not_found` (never seen).
