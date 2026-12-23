@@ -263,9 +263,19 @@ func (d *Daemon) activeProfile() (*wgconf.Profile, error) {
 // Run applies the saved state in full once (as after a boot), then repairs
 // every interval until stop is closed.
 func (d *Daemon) Run(interval time.Duration, stop <-chan struct{}) {
+	d.Start()
+	d.Watch(interval, stop)
+}
+
+// Start applies the saved state in full, as after a boot.
+func (d *Daemon) Start() {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	_ = d.applyLocked(true)
-	d.mu.Unlock()
+}
+
+// Watch repairs every interval until stop is closed.
+func (d *Daemon) Watch(interval time.Duration, stop <-chan struct{}) {
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	for {

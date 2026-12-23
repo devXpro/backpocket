@@ -7,17 +7,25 @@
 //	backpocket up     -profile F   bring the tunnel up (or repair it)
 //	backpocket down                remove everything the tunnel created
 //	backpocket status              print the live state as JSON
-//	backpocket serve  -profile F   keep the chosen state, repair it, serve the page and API
+//	backpocket serve  -dir D       keep the chosen state, repair it, serve the page and API
 //
-// serve keeps its profiles next to the state file (profiles.json and
-// profiles/<id>.conf). On the first start, F (the single profile of older
-// versions) is imported as the active profile "Home"; F itself stays.
+// and the installer's commands (docs/router-cli.md): version, selftest,
+// selfcheck, hook, migrate, uninstall.
+//
+// serve keeps everything in D (/data/backpocket): the state, the profiles
+// (profiles.json and profiles/<id>.conf), the sessions. On the first start,
+// D/profile.conf (the single profile of older versions) is imported as the
+// active profile "Home"; the file itself stays.
 //
 // serve also counts each Wi-Fi client's traffic (clients.json) and applies the
 // owner's per-device speed limits (shaper.json), apart from the tunnel. Files
-// next to the state file switch that part: CLIENTS_OFF turns it off entirely,
-// SHAPER_DRY_RUN (like -shaper-dry-run) only logs the commands the limits
-// would run.
+// in D switch that part: CLIENTS_OFF turns it off entirely, SHAPER_DRY_RUN
+// (like -shaper-dry-run) only logs the commands the limits would run.
+//
+// deploy/start.sh runs serve and restarts it. Once serve answers on its port
+// and finished its start-up it is healthy: it clears the launcher's count of
+// failed boots and confirms an update; a start-up that takes more than three
+// minutes ends with an error, so the launcher's guards see it.
 package main
 
 import (
@@ -43,6 +51,7 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/devXpro/backpocket/internal/auth"
+	"github.com/devXpro/backpocket/internal/buildinfo"
 	"github.com/devXpro/backpocket/internal/clients"
 	"github.com/devXpro/backpocket/internal/daemon"
 	"github.com/devXpro/backpocket/internal/install"
@@ -65,18 +74,20 @@ func main() {
 	}
 	fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 	cfg := tunnel.Default()
-	profilePath := fs.String("profile", "/data/backpocket/profile.conf", "WireGuard client profile exported by the home router (serve: imported once as \"Home\")")
+	dir := fs.String("dir", layout.Dir, "Backpocket's folder: state, profiles, counters, the log")
+	profilePath := fs.String("profile", "", "WireGuard client profile exported by the home router (default DIR/profile.conf; serve imports it once as \"Home\")")
 	fs.StringVar(&cfg.LAN, "lan", cfg.LAN, "LAN bridge whose clients use the tunnel")
 	fs.StringVar(&cfg.Iface, "iface", cfg.Iface, "WireGuard interface name")
 	fs.IntVar(&cfg.MTU, "mtu", cfg.MTU, "tunnel MTU (the profile may lower it)")
 	listen := fs.String("listen", "192.168.0.1:9191", "serve: LAN address for the page and API")
-	statePath := fs.String("state", "/data/backpocket/state.json", "serve: where the on/off choice is kept")
-	pidPath := fs.String("pidfile", "/data/backpocket/serve.pid", "serve: pid file")
 	interval := fs.Duration("interval", 30*time.Second, "serve: repair interval")
 	stale := fs.Duration("stale", 3*time.Minute, "serve: handshake age that triggers an endpoint re-resolve")
-	shaperDryRun := fs.Bool("shaper-dry-run", false, "serve: log the speed limit commands instead of running them (also: a file SHAPER_DRY_RUN next to the state file)")
+	shaperDryRun := fs.Bool("shaper-dry-run", false, "serve: log the speed limit commands instead of running them (also: a file SHAPER_DRY_RUN in DIR)")
 	if err := fs.Parse(os.Args[2:]); err != nil {
 		os.Exit(2)
+	}
+	if *profilePath == "" {
+		*profilePath = filepath.Join(*dir, "profile.conf")
 	}
 
 	var err error
@@ -90,7 +101,7 @@ func main() {
 	case "status":
 		err = status(cfg)
 	case "serve":
-		err = serve(cfg, *profilePath, *statePath, *pidPath, *listen, *interval, *stale, *shaperDryRun)
+		err = serve(cfg, *dir, *profilePath, *listen, *interval, *stale, *shaperDryRun)
 	default:
 		usage()
 	}
@@ -128,16 +139,24 @@ func (l *lazyLog) Write(p []byte) (int, error) {
 	return l.f.Write(p)
 }
 
-// serve runs until SIGTERM/SIGINT. Exiting leaves the tunnel as it is: with
-// the tunnel on, the kill switch keeps holding LAN traffic.
-func serve(cfg tunnel.Config, profilePath, statePath, pidPath, listen string, interval, stale time.Duration, shaperDryRun bool) error {
+// startupLimit bounds the start-up: a build that cannot get healthy in time
+// exits with an error, so the launcher's guards count it.
+const startupLimit = 3 * time.Minute
+
+// serve runs until SIGTERM/SIGINT. Exiting leaves the tunnel as it is (with
+// the tunnel on, the kill switch keeps holding LAN traffic) and the speed
+// limits too, unless the folder holds STOP: then it undoes the tunnel, the
+// limits and the accelerator on its way out (uninstall, or the owner's stop).
+func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale time.Duration, shaperDryRun bool) error {
 	logger := log.New(os.Stderr, "backpocket: ", log.LstdFlags)
+	version, commit := buildinfo.Get()
+	logger.Printf("Backpocket %s (%s) starting", version, commit)
 	client, err := wgctrl.New()
 	if err != nil {
 		return err
 	}
 	defer func() { _ = client.Close() }()
-	dir := filepath.Dir(statePath)
+	statePath, pidPath := filepath.Join(dir, "state.json"), filepath.Join(dir, layout.PIDFile)
 	sessions := &auth.Sessions{Path: filepath.Join(dir, "sessions.json"), TTL: 30 * 24 * time.Hour, Now: time.Now}
 	if err := sessions.Load(); err != nil {
 		return err
@@ -162,14 +181,24 @@ func serve(cfg tunnel.Config, profilePath, statePath, pidPath, listen string, in
 		return err
 	}
 	defer func() { _ = os.Remove(pidPath) }()
+	ln, err := listenRetry(listen, logger)
+	if err != nil {
+		return err
+	}
 
-	srv := &http.Server{Addr: listen, Handler: d.Handler(listen), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{Handler: d.Handler(listen), ReadHeaderTimeout: 5 * time.Second}
 	stop := make(chan struct{})
-	go d.Run(interval, stop)
-	counted := make(chan struct{})
+	applied, watched, counted, shaped := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		d.Start()
+		close(applied)
+		d.Watch(interval, stop)
+		close(watched)
+	}()
 	if clientsOn {
 		go func() { d.Clients.Run(stop); close(counted) }()
 		go func() {
+			defer close(shaped)
 			select { // after the first station polls, so the shaper knows the Wi-Fi interfaces
 			case <-time.After(5 * time.Second):
 				d.Shaper.Run(stop)
@@ -178,30 +207,91 @@ func serve(cfg tunnel.Config, profilePath, statePath, pidPath, listen string, in
 		}()
 	} else {
 		close(counted)
+		close(shaped)
 	}
 	errc := make(chan error, 1)
-	go func() { errc <- srv.ListenAndServe() }()
-	logger.Printf("serving http://%s (state %s)", listen, statePath)
+	go func() { errc <- srv.Serve(ln) }()
+	logger.Printf("serving http://%s (folder %s)", listen, dir)
 
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
-	select {
-	case s := <-sig:
-		logger.Printf("got %s, exiting; tunnel left as it is", s)
-	case err = <-errc:
+	deadline := time.NewTimer(startupLimit)
+	defer deadline.Stop()
+	for running := true; running; {
+		select {
+		case <-applied: // serving and the saved state applied: the start-up is over
+			applied = nil
+			deadline.Stop()
+			healthy(dir, version, logger)
+		case <-deadline.C:
+			err = fmt.Errorf("start-up did not finish within %s", startupLimit)
+			running = false
+		case s := <-sig:
+			logger.Printf("got %s, exiting", s)
+			running = false
+		case err = <-errc:
+			running = false
+		}
 	}
 	close(stop)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(ctx)
-	select { // the counters are saved on the way out; speed limits stay as they are
+	select { // the counters are saved on the way out
 	case <-counted:
 	case <-ctx.Done():
+	}
+	if exists(filepath.Join(dir, layout.Stop)) {
+		logger.Printf("STOP found: undoing the tunnel, the speed limits and the accelerator")
+		waitFor(20*time.Second, watched, shaped) // no repair may run while they go
+		install.Teardown(timeoutRunner{timeout: 10 * time.Second}, logger, filepath.Join(dir, layout.ShaperState))
+	} else {
+		logger.Printf("exiting; the tunnel and the speed limits stay as they are")
 	}
 	if errors.Is(err, http.ErrServerClosed) {
 		err = nil
 	}
 	return err
+}
+
+// listenRetry binds the page's address, retrying for a minute: right after a
+// boot the LAN address may not be there yet.
+func listenRetry(addr string, logger *log.Logger) (net.Listener, error) {
+	for i := 0; ; i++ {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil || i == 30 {
+			return ln, err
+		}
+		if i == 0 {
+			logger.Printf("cannot listen on %s yet (%v), retrying for a minute", addr, err)
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+// healthy marks the end of a good start-up for the launcher: this boot no
+// longer counts as failed, and an update that brought this build is
+// confirmed (the launcher no longer rolls it back).
+func healthy(dir, version string, logger *log.Logger) {
+	_ = os.Remove(filepath.Join(dir, layout.FailedBoots))
+	pending := filepath.Join(dir, layout.PendingUpdate)
+	if b, err := os.ReadFile(pending); err == nil {
+		logger.Printf("update confirmed (%s)", strings.TrimSpace(string(b)))
+		_ = os.Remove(pending)
+	}
+	logger.Printf("healthy: %s serves its page and its start-up is done", version)
+}
+
+// waitFor waits until every channel is closed, at most limit.
+func waitFor(limit time.Duration, chans ...chan struct{}) {
+	timeout := time.After(limit)
+	for _, c := range chans {
+		select {
+		case <-c:
+		case <-timeout:
+			return
+		}
+	}
 }
 
 // setupClients adds the traffic counters and the speed limits to the daemon.
