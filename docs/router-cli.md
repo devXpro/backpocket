@@ -66,7 +66,7 @@ Read only: it runs `ubus call uci get` once and reads files under `/data`, `/etc
 | `data_free_mb` | free space on `/data` in MiB |
 | `tools` | `tc`, `iw`, `ip` and `ubus` are found (also in `/sbin`, `/usr/sbin`, `/bin`, `/usr/bin`); `ifb`: `/sys/class/net/ifb0` or `ifb1` exists |
 | `rc_local.present`, `.writable` | `/etc/rc.local` exists, and it and `/etc` are writable (not a read-only filesystem) |
-| `rc_local.hook` | `installed` when the hook line (below) is there exactly once, before the first top-level `exit`; else `absent` |
+| `rc_local.hook` | `installed` when rc.local is a usual one (see `hook`) and holds the hook line (below) exactly once; else `absent` |
 | `rc_local.legacy_hook` | the old `/data/homenet` line is there |
 | `installs.homenet` | the install from before the rename: `present` (the folder exists), `running` (its daemon runs). `version` is always `""`: those builds have none |
 | `installs.backpocket` | `/data/backpocket`: `present`, `version` (from its own `backpocket version`, `""` if that fails), `running`, `disabled` (`DISABLE` or `STOP` is there, so it will not start at boot) and `reason` (the file name and its first line, e.g. `DISABLE failed-boots=3 at=1766491234`; absent when not disabled) |
@@ -85,6 +85,7 @@ Read only: it runs `ubus call uci get` once and reads files under `/data`, `/etc
 | `missing_ifb` | neither `ifb0` nor `ifb1` exists |
 | `rclocal_missing` | `/etc/rc.local` does not exist (Backpocket never creates it) |
 | `rclocal_readonly` | `/etc/rc.local` or `/etc` is not writable |
+| `rclocal_unusual` | `/etc/rc.local` has a shape Backpocket does not edit (see `hook`): another add-on or a hand edit changed it |
 
 **Conflicts:**
 
@@ -112,24 +113,34 @@ The hook is exactly this line in `/etc/rc.local`:
 The firmware runs `sh /etc/rc.local` at the end of boot and waits for it; the line starts the launcher in the
 background and returns at once.
 
-- **install** puts the line right before the first top-level `exit` line (the stock file ends with `exit 0`), or at the
-  end when there is none. It also removes the legacy line
-  `[ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & )` and any extra or misplaced copy of
-  its own line. It also deletes `DISABLE`, `STOP` and `failed-boots` from `/data/backpocket`: installing the hook
-  means "start Backpocket at the next boot" (this is how Install and Repair clear the boot guard). `changed` is `true`
-  if rc.local or one of those files changed.
+- **install** puts the line right before the final `exit 0` (the stock file ends with one), or at the end when the
+  file has no exit at all. It also removes the legacy line
+  `[ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & )` and any extra copy of its own line.
+  It also deletes from `/data/backpocket` what keeps this build from starting, or would roll it back to another one:
+  `DISABLE`, `STOP`, `failed-boots`, and an update's leftovers (`pending-update`, `pending-fails`, `rolled-back`,
+  `backpocket.prev`, `start.sh.prev`). Installing the hook means "start this build at the next boot": this is how
+  Install and Repair clear the boot guard, and a reinstall over an unconfirmed update is never rolled back to that
+  update's `.prev`. `changed` is `true` if rc.local or one of those files changed.
 - **remove** deletes the hook line and the legacy line.
 - **status** reads only.
 
+**Only usual files are edited.** Backpocket changes an rc.local only when its last statement is `exit 0` at column 0
+and no other `exit` appears anywhere, or when it has no `exit` at all, and only when the hook lines stand alone at top
+level. Anything else is refused with `rclocal_unusual` and nothing changes: an indented or a second `exit`, an `exit`
+inside a function, an `if` or after `&&`, a heredoc, a quoted string or a line that goes on to the next line, blocks
+that do not close, or a hook line inside a block. `status` answers `absent` for such a file, and `selfcheck` lists
+the problem `rclocal_unusual`.
+
 Every other line stays byte for byte (line endings, trailing spaces, a missing final newline; the one exception: when
 the hook is appended to a file whose last line has no newline, that line gets one). A changed rc.local is written
-atomically: a temporary file in `/etc`, synced, renamed over `/etc/rc.local`, `/etc` synced; the mode stays. A copy of
+atomically: a temporary file in `/etc`, synced, renamed over `/etc/rc.local`, `/etc` synced; the mode stays, and
+`restorecon /etc/rc.local` puts its SELinux label back where `restorecon` exists (SELinux enforces on B02). A copy of
 the file as it was goes to `/data/backpocket/rc.local.bak` first (install and remove). Running a command twice
 changes nothing the second time. A firmware update replaces rc.local and so removes the hook: run `hook install`
 again (Repair).
 
-Errors: `usage`, `rclocal_missing` (install only; remove and status answer `absent`), `rclocal_unreadable`,
-`backup_failed`, `rclocal_write_failed`. Nothing is changed when one of them is returned.
+Errors: `usage`, `rclocal_missing` (install only; remove and status answer `absent`), `rclocal_unusual`,
+`rclocal_unreadable`, `backup_failed`, `rclocal_write_failed`. Nothing is changed when one of them is returned.
 
 ## `backpocket migrate`
 
@@ -141,11 +152,14 @@ after the new build is in `/data/backpocket` and before Backpocket's first start
 ```
 
 1. Without `/data/homenet` it does nothing: `{"migrated":false,"items":[]}`. So it is safe to run twice.
-2. It refuses (`backpocket_running`) while a Backpocket daemon runs from `/data/backpocket`.
-3. It stops the old install: `/data/homenet/DISABLE` (the old launcher checks it before every restart), SIGTERM to
-   the old launcher, then SIGTERM to the old daemon (checked by its command line, `/data/homenet/homenet serve`).
-   The old daemon saves its counters and leaves the tunnel as it is, so the VPN keeps working until the reboot.
-   A daemon still there after 30 s gets SIGKILL.
+2. It refuses while a Backpocket daemon runs from `/data/backpocket` (`backpocket_running`) and when rc.local is
+   unusual (`rclocal_unusual`: the `hook install` after it would refuse too, and the old install would be gone). In
+   both cases nothing has changed.
+3. It stops the old install: `/data/homenet/DISABLE` (the old launcher checks it before every restart; migrate's own
+   starts with `migrating to`), SIGTERM to the old launcher, then SIGTERM to the old daemon (checked by its command
+   line, `/data/homenet/homenet serve`). The old daemon saves its counters and leaves the tunnel as it is, so the VPN
+   keeps working until the reboot. A daemon still there after 30 s gets SIGKILL, if its command line still says it
+   is that daemon.
 4. It copies the state, each file atomically with its own mode (keys stay `0600`, `profiles/` `0700`), and reads every
    copy back byte for byte. `items` lists what was copied: the profiles (`profiles/<id>.conf`), `profile.conf`,
    `profiles.json`, `state.json` (VPN on/off and the active profile), `sessions.json` (logins: the app stays signed
@@ -154,11 +168,11 @@ after the new build is in `/data/backpocket` and before Backpocket's first start
 5. It removes the legacy hook line from rc.local (with the backup as in `hook`), then `/data/homenet`.
 
 While `/data/homenet` exists its state wins: a migrate cut short is finished by the next run. If a step fails,
-migrate removes the `DISABLE` it created and leaves the old folder and its hook line, so the old install starts again
-at the next boot.
+migrate removes its own `DISABLE`, also one an earlier run cut short left behind (the owner's own `DISABLE` stays),
+and leaves the old folder and its hook line, so the old install starts again at the next boot.
 
-Errors: `backpocket_running`, `stop_failed`, `copy_failed`, `verify_failed`, `rclocal_unreadable`, `backup_failed`,
-`rclocal_write_failed`, `remove_failed`.
+Errors: `backpocket_running`, `rclocal_unusual`, `stop_failed`, `copy_failed`, `verify_failed`, `rclocal_unreadable`,
+`backup_failed`, `rclocal_write_failed`, `remove_failed`.
 
 ## `backpocket uninstall`
 
@@ -168,27 +182,32 @@ Leaves a stock router. The installer reboots afterwards.
 {"removed":["hook","/data/backpocket","/data/homenet"]}
 ```
 
-1. Stops Backpocket: `/data/backpocket/STOP` (the launcher ends instead of restarting), SIGTERM to the launcher, then
-   SIGTERM to the daemon, which with `STOP` present undoes its changes on the way out (the tunnel with its kill
-   switch and firewall chains, the speed limits, the accelerator). SIGKILL after 30 s. An old `/data/homenet`
-   install is stopped the same way, with its `DISABLE`.
-2. Undoes whatever a daemon left behind, in case none was running: removes the tunnel (`ip` rules 90 and 91 for IPv4
+1. Unhooks first, so nothing starts Backpocket again whatever happens next: `/data/backpocket/STOP` (the launcher
+   ends instead of restarting), `/data/homenet/DISABLE` for an old install, and the hook line and the legacy line
+   removed from rc.local. An unusual rc.local stays as it is: its line does nothing once the folder is gone.
+2. Stops Backpocket: SIGTERM to the launcher, then SIGTERM to the daemon, which with `STOP` present undoes its changes
+   on the way out (the tunnel with its kill switch and firewall chains, the speed limits, the accelerator). SIGKILL
+   after 30 s, only if the pid's command line still says it is that daemon. An old `/data/homenet` install is stopped
+   the same way.
+3. Undoes whatever a daemon left behind, in case none was running: removes the tunnel (`ip` rules 90 and 91 for IPv4
    and IPv6, table 100, `wg0`, the `HOMENET_*` chains; LAN connections are flushed when the tunnel was on), the speed
    limit qdiscs on `wlan*` and the `ifb`, and switches the hardware accelerator back on if Backpocket switched it off.
    Stock rules and qdiscs are not touched.
-3. Removes the hook line and the legacy line from rc.local.
 4. Removes `/data/backpocket` and `/data/homenet`.
 
 `removed` lists `"hook"` when rc.local changed, then each folder removed. A second run answers `{"removed":[]}`.
 
-Errors: `stop_failed` (a daemon does not stop; nothing was removed), `rclocal_unreadable`, `rclocal_write_failed`,
-`remove_failed`.
+Errors: `stop_failed` (STOP cannot be written, or a daemon does not stop; the folders are still there),
+`rclocal_unreadable`, `rclocal_write_failed`, `remove_failed`.
+
+The page's Remove (`POST /api/v1/system/uninstall`) runs the same steps from the daemon itself: it answers only after
+step 1, with these error codes when step 1 fails.
 
 ## The files in `/data/backpocket`
 
 | File | What |
 |---|---|
-| `backpocket`, `start.sh` | the build and its launcher; `backpocket.prev` and `start.sh.prev` after an update (the rollback) |
+| `backpocket`, `start.sh` | the build and its launcher. Updates replace only the binary and keep `backpocket.prev` for the rollback; the launcher comes only with Backpocket Setup |
 | `state.json`, `profiles.json`, `profiles/`, `profile.conf` | the VPN: on/off, the active profile, the profiles (keys, `0600`) |
 | `sessions.json` | logins to the page and the app (hashes only) |
 | `clients.json`, `shaper.json` | per-device counters and limits, the accelerator state |
@@ -198,7 +217,7 @@ Errors: `stop_failed` (a daemon does not stop; nothing was removed), `rclocal_un
 | `DISABLE` | no start at boot. The owner's off switch; the boot guard writes its reason into it. `hook install` clears it |
 | `STOP` | the launcher ends; written by uninstall |
 | `CLIENTS_OFF`, `SHAPER_DRY_RUN` | the owner's switches for the Devices part |
-| `failed-boots`, `pending-update`, `rolled-back`, `stopped` | the launcher's guards (see `deploy/start.sh`) |
+| `failed-boots`, `pending-update`, `pending-fails`, `rolled-back`, `stopped` | the launcher's guards (see `deploy/start.sh`). The daemon also leaves `/tmp/backpocket-applied` and `/tmp/backpocket-healthy` for the boot |
 | `rc.local.bak` | `/etc/rc.local` as it was before the last hook change |
 
 ## Install, repair and remove, in order
@@ -226,6 +245,7 @@ What Backpocket Setup does with these commands (for reference; the installer own
 | `usage` | any: an unknown command or argument (exit code 2) |
 | `selftest_failed` | selftest |
 | `rclocal_missing`, `rclocal_unreadable`, `backup_failed`, `rclocal_write_failed` | hook, migrate, uninstall |
+| `rclocal_unusual` | hook install and remove, migrate |
 | `backpocket_running` | migrate |
 | `stop_failed` | migrate, uninstall |
 | `copy_failed`, `verify_failed` | migrate |

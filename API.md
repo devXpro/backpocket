@@ -9,7 +9,8 @@ document goes beyond or differs from the original specification of the VPN profi
 
 ## Rules for every request
 
-- **Host check (DNS rebinding guard).** The `Host` header must be exactly the listen address, `192.168.0.1:9191`.
+- **Host check (DNS rebinding guard).** The `Host` header must be exactly the address the page listens on: the
+  router's LAN address and port 9191, `192.168.0.1:9191` on a stock LAN (it follows the LAN when the owner changes it).
   Anything else gets `421 {"error": "unknown host", "code": "unknown_host"}`, before any other check.
 - **Session.** Every endpoint except the page, login and logout needs the session cookie `backpocket_session` (set by
   login, HttpOnly, SameSite=Strict, 30 days). Without it: `401 {"error": "login required", "code": "login_required"}`.
@@ -334,10 +335,10 @@ apart before signing in.
 | `model`, `firmware` | from the router's own `uci get zwrt_common_info common_config`, as the stock web page reads them; `""` until ubus answers |
 | `uptime_s`, `router_uptime_s` | seconds since Backpocket started, and since the router booted |
 | `hook` | the autostart line in `/etc/rc.local`: `installed` or `absent` (a firmware update removes it: Backpocket Setup's Repair puts it back) |
-| `update.state` | `idle` (nothing newer, or not checked yet), `checking`, `available`, `downloading` (`downloaded` of `available.size` bytes), `installing` (the checks and the swap; then Backpocket restarts into the new build), `failed` (`reason` says why, e.g. no connection or a file that does not match), `rolled_back` (`rolled_back_from`: the new build did not start and the launcher went back; shown until the next check) |
+| `update.state` | `idle` (nothing newer, or not checked yet), `checking`, `available`, `downloading` (`downloaded` of `available.size` bytes), `installing` (the checks and the swap; then Backpocket restarts into the new build and stays `installing` until that build has run healthy for 5 minutes, when the update is confirmed), `failed` (`reason` says why, e.g. no connection or a file that does not match), `rolled_back` (`rolled_back_from`: the new build did not start and the launcher went back; shown until the next check), `needs_setup` (the update on offer changes the launcher, which only Backpocket Setup installs; `reason` says so) |
 | `update.checked_at` | the last finished check; absent before the first |
-| `update.available` | the update on offer: `version`, `size` (the bytes Install downloads), `notes_url`, `date`, `prerelease`; absent when none |
-| `update.last` | the last event, kept across restarts: `kind` is `installed` (`version`, `from`), `failed` (`version`, `reason`), `rolled_back` (`version` that failed, `from` the build running now, `reason`) or `stopped` (the launcher stopped Backpocket after 5 crashes within 2 minutes, until the router restarted); `at` is RFC 3339 UTC |
+| `update.available` | the update on offer: `version`, `size` (the bytes Install downloads: the binary), `notes_url`, `date`, `prerelease`, `needs_setup` (`true` when only Backpocket Setup can install it; absent otherwise); absent when none. Never this build's own version or an older one, nor a version rolled back on this router |
+| `update.last` | the last event, kept across restarts: `kind` is `installed` (`version`, `from`), `failed` (`version`, `reason`), `rolled_back` (`version` that failed, `from` the build running now, `reason`) or `stopped` (the launcher gave up on a Backpocket that kept failing, until the router restarted); `at` is RFC 3339 UTC |
 
 Checks run once a day and on demand and download only the release's manifest and signature (a few KB); only Install,
 or auto-install, downloads the build. The stable channel reads the latest release through GitHub's download links,
@@ -347,21 +348,24 @@ carrier's NAT) and, when that limit is reached, checks the latest stable release
 ### `POST /api/v1/system/update/check`
 
 Starts a check in the background. Body ignored. `202` with the System object (`update.state` is `checking`); poll
-`GET /api/v1/system` until it settles. During an install: `409 busy`. During a check it only answers.
+`GET /api/v1/system` until it settles. During an install, and until an update is confirmed: `409 busy`. During a
+check it only answers.
 
 ### `POST /api/v1/system/update/install`
 
 Downloads and installs the update on offer, in the background. Body `{"version": "1.0.1"}` (optional): the version the
-owner saw. `202` with the System object (`downloading`). When it is in place Backpocket restarts into it: the API is
-gone for a few seconds, then `version` is the new one and `update.last` says `installed`. A new build that does not
-start is rolled back by the launcher within minutes (`rolled_back`).
+owner saw. `202` with the System object (`downloading`). Only the binary is downloaded and swapped. When it is in
+place Backpocket restarts into it: the API is gone for a few seconds, then `version` is the new one, the state stays
+`installing` for 5 minutes of healthy uptime, and then `update.last` says `installed`. A new build that keeps failing
+before that is rolled back by the launcher (`rolled_back`), also across reboots.
 
 | Result | Body |
 |---|---|
 | `202` | the System object |
 | `409 no_update` | nothing on offer: check first |
 | `409 version_changed` | the update on offer is another version now |
-| `409 busy` | a check or an install is running |
+| `409 needs_setup` | the update changes the launcher: only Backpocket Setup installs it |
+| `409 busy` | a check or an install is running, or the last update is not confirmed yet |
 | `400 bad_request` | the body is not JSON |
 
 ### `PUT /api/v1/system/settings`
@@ -374,9 +378,11 @@ field.
 
 Removes Backpocket. Body `{"password": "<router admin password>"}`: the admin password again, checked with the router's
 own login like `POST /api/v1/login` (same answers: `400 password_required`, `401 wrong_password` after 1 s, `429
-locked`, `502 login_check_failed`). Then `202 {"ok": true}`, and Backpocket stops: it undoes the tunnel, the speed
-limits and the accelerator, removes its `/etc/rc.local` line and its folder (and an old `/data/homenet`), and exits.
-The router works as before; restart it to finish.
+locked`, `502 login_check_failed`). Then Backpocket writes STOP and removes its `/etc/rc.local` line, and only then
+answers `202 {"ok": true}`: from that moment nothing starts it again. After the answer it stops: it undoes the
+tunnel, the speed limits and the accelerator, removes its folder (and an old `/data/homenet`), and exits. The router
+works as before; restart it to finish. If the first part fails, nothing is answered as done: `500` with `stop_failed`,
+`rclocal_unreadable` or `rclocal_write_failed`.
 
 ## Limits
 
@@ -426,9 +432,11 @@ mark are fine.
 | `wrong_password` | 401 | login, uninstall | |
 | `locked` | 429 | login, uninstall | the router's login is locked; `retry_after_s` says for how long |
 | `login_check_failed` | 502 | login, uninstall | the router's own login could not be run |
-| `busy` | 409 | system/update | a check or an install is running |
+| `busy` | 409 | system/update | a check or an install is running, or the last update is not confirmed yet |
 | `no_update` | 409 | system/update/install | nothing on offer |
 | `version_changed` | 409 | system/update/install | the update on offer is another version than the one asked for |
+| `needs_setup` | 409 | system/update/install | the update changes the launcher: only Backpocket Setup installs it |
+| `stop_failed`, `rclocal_unreadable`, `rclocal_write_failed` | 500 | system/uninstall | STOP or the removal of the rc.local line failed; nothing was removed |
 | `internal` | 500 | anywhere | the router failed (a full disk, say); the text says what |
 
 ## Deviations and additions (relative to the brief's contract)
@@ -478,3 +486,8 @@ mark are fine.
 19. **The system endpoints are new** (`/api/v1/system`, `update/check`, `update/install`, `settings`, `uninstall`):
     older builds answer `404 not_found` there, and clients hide what needs them. `bad_request` also covers the system
     writes; `busy`, `no_update` and `version_changed` are new codes.
+20. **Updates after the review of 1.0** (still additive): the state `needs_setup` and `available.needs_setup` (a release
+    that changes the launcher is only for Backpocket Setup); `installing` lasts until the new build has run healthy
+    for 5 minutes, and `busy` answers check and install during that time; `available.size` counts only the binary,
+    the one file an update downloads; the uninstall answers after STOP and the hook removal, and with their errors.
+    The page and the API follow the LAN's address when the owner changes it (the Host check with them).

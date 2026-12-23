@@ -27,10 +27,16 @@ it is given `--publish`.
   published with `--latest=false`.
 - **What a router does:** it checks once a day (and when the owner presses Check for Updates), downloads only the
   manifest and its signature, verifies them against the public keys built into the binary it runs
-  (`internal/update/keys.go`), and shows the size. Only Install (or auto-install, off by default) downloads the files;
-  each one must match the manifest's size and sha256, the new binary must pass its `selftest` and report the
-  manifest's version, and the launcher must pass `sh -n`. Then the swap, the restart, and the launcher's rollback if
-  the new build never gets healthy. A rolled-back version is never offered to that router again.
+  (`internal/update/keys.go`), checks the manifest's channel (a stable router takes only a manifest signed as
+  `stable`), and shows the size. Only Install (or auto-install, off by default) downloads the binary; it must match
+  the manifest's size and sha256, pass its `selftest` and report the manifest's version. Then the swap and the
+  restart. The update counts as done only after the new build has run healthy for 5 minutes; until then no other
+  update can start, and if the new build keeps failing (5 failed starts, also across reboots, or 3 boots in a row
+  without a healthy start) the launcher rolls it back. A rolled-back version is never offered to that router again.
+- **The launcher is never updated over the air.** A release whose `start.sh` differs from the router's (by sha256) is
+  shown as "needs Backpocket Setup" (`needs_setup`) and not installed. So a change to `deploy/start.sh` means a Setup
+  release: publish the router release as usual (its manifest lists `start.sh`, and Setup embeds the payload), and tell
+  owners to run Backpocket Setup's update; routers that keep the old launcher stay on the version before.
 - `dist/payload/` holds the four assets after a build; Backpocket Setup embeds them.
 - **Reproducible:** the same commit and Go version (the one in `go.mod`, 1.25.9) give the same bytes. To check a
   release, run the dry run on its commit and compare the sha256 values with the manifest's.
@@ -69,9 +75,9 @@ The first signing in a session may show the Keychain's dialog asking to let `sec
    existing tag or release, and a signature the routers would refuse, then runs `gh release create v1.1.0-beta.1
    --prerelease` with the four assets and generated notes.
 4. On a router on the beta channel (the owner's): System, Check for Updates, Install. The page shows the download,
-   then Backpocket restarts into the new build; System shows the new version and "Updated from ...". If the new build
-   does not start, the launcher goes back to the old one within a few minutes and System says "Rolled back from
-   1.1.0-beta.1".
+   then Backpocket restarts into the new build and shows "Installing…" until the build has run healthy for 5 minutes;
+   then System says "Updated from ...". If the new build does not start, the launcher goes back to the old one and
+   System says "Rolled back from 1.1.0-beta.1".
 
 Fix and repeat with `1.1.0-beta.2`, and so on.
 
@@ -85,10 +91,10 @@ scripts/release.sh 1.1.0            # dry run
 scripts/release.sh 1.1.0 --publish
 ```
 
-The code is the same as the beta's; only the version string differs, so stable routers show `1.1.0` and beta routers
-move from `1.1.0-beta.N` to `1.1.0` too (a release is newer than its pre-releases). Flipping the beta's GitHub release
-to a full release (`gh release edit v1.1.0-beta.2 --prerelease=false`) also works, but then stable routers run a
-version called beta: prefer the rebuild.
+The code is the same as the beta's; only the version string and the manifest's channel differ, so stable routers show
+`1.1.0` and beta routers move from `1.1.0-beta.N` to `1.1.0` too (a release is newer than its pre-releases). This is
+the only way to promote: flipping the beta's GitHub release to a full release does not work, because its signed
+manifest says `beta` and stable routers refuse it.
 
 ## A bad release
 
@@ -116,6 +122,6 @@ Setup.
 - Checks need no token. Stable checks use only the download links; beta checks use the REST API (60 requests an hour
   per IP address, shared behind a carrier's NAT) and fall back to the stable path when that quota is used up, so a
   beta router then sees the latest stable release until its next check.
-- `start.sh` is swapped together with the binary, but the running launcher keeps its old copy until the next boot.
-  Keep the launcher's protocol (`internal/layout`: `pending-update`, `rolled-back`, `stopped`, `failed-boots`, `STOP`,
-  `DISABLE`) compatible between releases.
+- Routers run builds of several versions with whatever launcher Setup last placed: keep the launcher's protocol
+  (`internal/layout`: `pending-update`, `pending-fails`, `rolled-back`, `stopped`, `failed-boots`, `STOP`, `DISABLE`
+  and the `/tmp` markers `backpocket-applied` and `backpocket-healthy`) compatible between releases.

@@ -1,7 +1,7 @@
 // Command bp-sign makes and signs Backpocket's release manifests
 // (RELEASING.md). The private key is an ed25519 seed in base64; it is read
 // from stdin only, never written to a file and never printed, except by
-// keygen to a stdout that is not a terminal.
+// keygen into a pipe.
 //
 //	bp-sign keygen                 new key: the seed to stdout, a pipe only; the public key to stderr
 //	bp-sign pubkey < seed          the public key of a seed
