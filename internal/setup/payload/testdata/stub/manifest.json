@@ -1,0 +1,11 @@
+{
+  "version": "0.0.0-dev",
+  "channel": "beta",
+  "date": "2026-12-23T00:00:00Z",
+  "files": [
+    {"name": "backpocket-linux-arm64", "sha256": "a6bcd24960613d0bba428e3bc169f56d8f9a03041247a411fc42170168c2847c", "size": 131},
+    {"name": "start.sh", "sha256": "8c9f1863705e8a39cc6daa6ff0008f49e82f6d5fc2c7d7bd940a5e0c31edf638", "size": 59}
+  ],
+  "models": ["MU5250"],
+  "notes_url": "https://github.com/devXpro/backpocket/releases"
+}

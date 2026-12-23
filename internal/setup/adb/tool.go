@@ -6,10 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/devXpro/backpocket/internal/setup/sysexec"
 )
 
 // Tool runs one adb executable.
@@ -26,9 +27,8 @@ const exitMarker = "; printf '\\n__BP_EXIT=%s\\n' $?"
 var ErrLost = errors.New("the connection to the router over USB was lost")
 
 func (t Tool) run(ctx context.Context, args ...string) (string, string, error) {
-	cmd := exec.CommandContext(ctx, t.Path, args...)
+	cmd := sysexec.Command(ctx, t.Path, args...)
 	cmd.Env = append(os.Environ(), t.Env...)
-	hideWindow(cmd)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	err := cmd.Run()

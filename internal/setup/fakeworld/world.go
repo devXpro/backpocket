@@ -381,6 +381,8 @@ func stubVersion(b []byte) string {
 
 // InstallLegacy puts the owner's old homenet install on the router.
 func (w *World) InstallLegacy() {
+	w.Lock()
+	defer w.Unlock()
 	w.Files["/data/homenet/homenet"] = []byte("old binary")
 	w.Files["/data/homenet/start.sh"] = []byte("#!/bin/sh\n")
 	w.Files["/data/homenet/state.json"] = []byte(`{"enabled": true}`)
@@ -391,6 +393,8 @@ func (w *World) InstallLegacy() {
 
 // InstallCurrent puts a current Backpocket build on the router.
 func (w *World) InstallCurrent(version string, hook bool) {
+	w.Lock()
+	defer w.Unlock()
 	w.Files["/data/backpocket/backpocket"] = []byte("#!/bin/sh\n# backpocket stub version=" + version + "\n")
 	w.Files["/data/backpocket/start.sh"] = []byte("#!/bin/sh\n")
 	w.Files["/data/backpocket/backpocket.log"] = []byte("backpocket: serving on :9191\n")

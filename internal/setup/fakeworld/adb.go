@@ -67,8 +67,11 @@ func RunAdbIfChild() {
 	os.Exit(reply.Code)
 }
 
-// AdbEnv is the environment the fake adb needs.
-func (w *World) AdbEnv() []string { return []string{EnvURL + "=" + w.ADB.URL} }
+// AdbEnv is the environment the fake adb needs. Under -race a child would
+// otherwise sleep a second at every exit (atexit_sleep_ms).
+func (w *World) AdbEnv() []string {
+	return []string{EnvURL + "=" + w.ADB.URL, "GORACE=atexit_sleep_ms=0"}
+}
 
 func (w *World) serveADB(rw http.ResponseWriter, r *http.Request) {
 	var req adbRequest
@@ -220,8 +223,13 @@ func (w *World) shell(cmd string) (string, int, func()) {
 		dir := strings.TrimRight(words[len(words)-1], "/") + "/"
 		var names []string
 		for p, b := range w.Files {
-			if strings.HasPrefix(p, dir) {
-				names = append(names, fmt.Sprintf("-rw-r--r--    1 root     root     %8d Dec 23 12:00 %s", len(b), strings.TrimPrefix(p, dir)))
+			name, ok := strings.CutPrefix(p, dir)
+			switch {
+			case !ok || strings.Contains(name, "/"):
+			case words[1] == "-1":
+				names = append(names, name)
+			default:
+				names = append(names, fmt.Sprintf("-rw-r--r--    1 root     root     %8d Dec 23 12:00 %s", len(b), name))
 			}
 		}
 		if len(names) == 0 {

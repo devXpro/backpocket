@@ -4,10 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/devXpro/backpocket/internal/setup/sysexec"
 )
 
 // ErrDriverDeclined means Windows' administrator prompt was declined or the
@@ -28,9 +29,8 @@ func InstallDriver(ctx context.Context, inf string) error {
 	}
 	ps := "Start-Process -FilePath pnputil.exe -Verb RunAs -Wait -WindowStyle Hidden " +
 		"-ArgumentList '/add-driver','\"" + strings.ReplaceAll(inf, "'", "''") + "\"','/install'"
-	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
+	cmd := sysexec.Command(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden",
 		"-Command", ps)
-	hideWindow(cmd)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %v: %s", ErrDriverDeclined, err, strings.TrimSpace(string(out)))
 	}
