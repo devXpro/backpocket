@@ -48,6 +48,9 @@ func (r *router) Run(name string, args ...string) (string, error) {
 		slices.Sort(devs)
 		for _, d := range devs {
 			for _, q := range r.qd[d] {
+				if q.kind == "noop" {
+					continue // the kernel never dumps the built-in noop qdisc (seen on the router)
+				}
 				p := "root"
 				if q.parent != "root" {
 					p = "parent " + q.parent
@@ -56,6 +59,18 @@ func (r *router) Run(name string, args ...string) (string, error) {
 			}
 		}
 		return b.String(), nil
+	}
+	if name == "ip" && len(args) == 5 && args[0] == "-o" && args[2] == "show" {
+		qs, ok := r.qd[args[4]]
+		if !ok {
+			return "Device \"" + args[4] + "\" does not exist.", errors.New("exit status 1")
+		}
+		flags, state := "BROADCAST,NOARP", "DOWN"
+		if r.up[args[4]] {
+			flags, state = "BROADCAST,NOARP,UP,LOWER_UP", "UNKNOWN"
+		}
+		return fmt.Sprintf("3: %s: <%s> mtu 1500 qdisc %s state %s mode DEFAULT group default qlen 32\\    link/ether 00:00:00:00:00:00 brd ff:ff:ff:ff:ff:ff",
+			args[4], flags, root(qs).kind, state), nil
 	}
 	if name == "uci" && args[1] == "get" {
 		v, ok := r.uci[args[2]]
@@ -338,6 +353,34 @@ func TestBusyIFBs(t *testing.T) {
 	e.reconcile()
 	if !ownsIFB(e.r.qd["ifb1"]) || e.r.qd["ifb0"][0].handle != "1:" {
 		t.Fatalf("ifb0 %v ifb1 %v", e.r.qd["ifb0"], e.r.qd["ifb1"])
+	}
+}
+
+// On the router `tc qdisc show` lists no ifb at all (their noop roots are
+// built in); the unused one is found through `ip -o link show`.
+func TestHiddenNoopIFBIsTaken(t *testing.T) {
+	e := newEnv(t)
+	if out, _ := e.r.Run("tc", "qdisc", "show"); strings.Contains(out, "ifb") {
+		t.Fatalf("the fake lists an unused ifb: %q", out)
+	}
+	e.limits[mac] = clients.Limit{UpKbps: 500}
+	e.reconcile()
+	if e.s.Status().State != StateActive || !ownsIFB(e.r.qd["ifb0"]) || !e.r.up["ifb0"] {
+		t.Fatalf("status %+v, ifb0 %v up %v", e.s.Status(), e.r.qd["ifb0"], e.r.up["ifb0"])
+	}
+}
+
+func TestMissingIFBs(t *testing.T) {
+	e := newEnv(t)
+	delete(e.r.qd, "ifb0")
+	delete(e.r.qd, "ifb1")
+	e.limits[mac] = clients.Limit{UpKbps: 500}
+	e.reconcile()
+	if e.s.Status().Reason != ReasonApplyFailed {
+		t.Fatalf("status %+v", e.s.Status())
+	}
+	if out, _ := e.r.Run("tc", "qdisc", "show"); strings.Contains(out, "htb") {
+		t.Fatalf("rules left behind: %q", out)
 	}
 }
 

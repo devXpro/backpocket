@@ -487,19 +487,25 @@ func (s *Shaper) teardown(qd map[string][]qdisc, wifi []string) {
 	}
 }
 
-// pickIFB returns homenet's ifb, else an unused one (root qdisc noop).
-func pickIFB(qd map[string][]qdisc) (string, error) {
+// pickIFB returns homenet's ifb, else an unused one. The kernel never lists a
+// device's built-in noop root in `tc qdisc show` (checked on the router), so an
+// unused ifb is one with no qdisc listed there whose `ip -o link show` says
+// "qdisc noop".
+func (s *Shaper) pickIFB(qd map[string][]qdisc) (string, error) {
 	for _, n := range ifbs {
 		if ownsIFB(qd[n]) {
 			return n, nil
 		}
 	}
 	for _, n := range ifbs {
-		if r := root(qd[n]); r.kind == "noop" {
+		if len(qd[n]) > 0 {
+			continue
+		}
+		if out, err := s.read("ip", "-o", "link", "show", "dev", n); err == nil && strings.Contains(out, " qdisc noop ") {
 			return n, nil
 		}
 	}
-	return "", errors.New("no unused ifb (ifb0 and ifb1 are both in use)")
+	return "", errors.New("no unused ifb (ifb0 and ifb1 are missing or in use)")
 }
 
 // rule is one device's limit in one direction.
@@ -614,7 +620,7 @@ func (s *Shaper) apply(p plan, qd map[string][]qdisc, wifi []string) error {
 	ifb := ""
 	if len(p.up) > 0 {
 		var err error
-		if ifb, err = pickIFB(qd); err != nil {
+		if ifb, err = s.pickIFB(qd); err != nil {
 			return err
 		}
 	}

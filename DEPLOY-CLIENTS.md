@@ -56,12 +56,12 @@ device log, and compare with what the code expects. Stop and fix the code if one
    `hostname`), `ubus call zwrt_router.api router_wireless_access_list '{"start_id":1,"end_id":64}'`
    (`wireless_access_list_info[]` with `mac_address`, `hostname`), `ubus call zwrt_router.api router_lan_access_list '{}'`
    (`lan_access_list_info[]`). Field names must match.
-5. **Qdiscs**: `tc qdisc show`. Expected: `qdisc mq 0: dev wlan0 root` and the same for `wlan2`, no `ingress` on any
-   `wlan*`, and **`qdisc noop 0: dev ifb0 root` and `… dev ifb1 root` listed**. The shaper takes an ifb only when
-   `tc qdisc show` lists it with a `noop` root; if ifbs are not listed at all, upload limits fail with
-   `apply_failed` (safe) and the code needs a fallback. Also note what sits on `br-lan` and the WAN device (should be
-   nothing of ours, ever).
-6. **ifbs**: `ip -d link show ifb0; ip -d link show ifb1`: both `DOWN`, `qdisc noop`.
+5. **Qdiscs**: `tc qdisc show`. Expected: `qdisc mq 0: dev wlan0 root` and the same for `wlan1`-`wlan3`, no
+   `ingress` on any `wlan*`, and **no line for `ifb0`/`ifb1`**: the kernel never dumps a device's built-in `noop`
+   root (seen on the router 2026-12-23; the first build looked for a `noop` line and would have failed every upload
+   limit). Also note what sits on `br-lan` and the WAN device (should be nothing of ours, ever).
+6. **ifbs**: `ip -d link show ifb0; ip -d link show ifb1`: both `DOWN`, `qdisc noop`. The shaper takes an ifb that
+   `tc qdisc show` does not list and whose `ip -o link show` says `qdisc noop`.
 7. **Firmware QoS and the accelerator**: `for k in zwrt_router.qos.total_limit_switch zwrt_router.qos.st_total_limit_switch zwrt_zte_mc.power.power_saver_mode zwrt_router.tmp_router.close_ipa_acce zwrt_router.other.platform zwrt_router.other.ipa_disable zwrt_router.other.sfe_enable zwrt_smart_mng.smart_qos.enable; do echo "$k=$(uci -q get $k)"; done`.
    Expected: the three QoS flags empty or `0`, `close_ipa_acce=0`, `platform=X75`, `sfe_enable` not `1`.
    `smart_qos.enable=1` would mean the stock Smart QoS shapes `br-lan` and the WAN; it does not touch the Wi-Fi
