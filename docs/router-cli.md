@@ -95,7 +95,7 @@ Read only: it runs `ubus call uci get` once and reads files under `/data`, `/etc
 | `init_sh` | `/data/init.sh` (the mu5250_tweaking guide's boot script) |
 | `dropbear` | `/data/bin/dropbear`, a running `dropbear`, or anything listening on TCP port 2222 |
 
-## `backpocket hook install|remove|status`
+## `backpocket hook install [--fresh]|remove|status`
 
 ```json
 {"hook":"installed","changed":true}
@@ -116,12 +116,15 @@ background and returns at once.
 - **install** puts the line right before the final `exit 0` (the stock file ends with one), or at the end when the
   file has no exit at all. It also removes the legacy line
   `[ -x /data/homenet/start.sh ] && ( /data/homenet/start.sh >/dev/null 2>&1 & )` and any extra copy of its own line.
-  It also deletes from `/data/backpocket` what keeps this build from starting, or would roll it back to another one:
-  `DISABLE`, `STOP`, `failed-boots` (with `boot-failed` and `slow-start`), and an update's leftovers
-  (`pending-update`, `pending-fails`, `rolled-back`, `backpocket.prev`, `start.sh.prev`). Installing the hook means
-  "start this build at the next boot": this is how Install and Repair clear the boot guard, and a reinstall over an
-  unconfirmed update is never rolled back to that update's `.prev`. `changed` is `true` if rc.local or one of those
-  files changed.
+  It also deletes from `/data/backpocket` what keeps this build from starting: `DISABLE`, `STOP` and `failed-boots`
+  (with `boot-failed` and `slow-start`). Installing the hook means "start this build at the next boot": this is how
+  Install and Repair clear the boot guard. An update's leftovers stay, so an update that is still pending keeps its
+  rollback.
+- **install --fresh** does the same and also deletes an update's leftovers: `pending-update`, `pending-fails`,
+  `rolled-back`, `backpocket.prev`, `start.sh.prev`. Pass it only right after placing new files (Install, or a
+  Repair that places them): a build just placed must never be rolled back to the `.prev` of an update it replaced.
+
+  For both, `changed` is `true` if rc.local or one of those files changed.
 - **remove** deletes the hook line and the legacy line.
 - **status** reads only.
 
@@ -185,7 +188,9 @@ Leaves a stock router. The installer reboots afterwards.
 
 1. Unhooks first, so nothing starts Backpocket again whatever happens next: `/data/backpocket/STOP` (the launcher
    ends instead of restarting), `/data/homenet/DISABLE` for an old install, and the hook line and the legacy line
-   removed from rc.local. An unusual rc.local stays as it is: its line does nothing once the folder is gone.
+   removed from rc.local. An unusual rc.local stays as it is: its line does nothing once the folder is gone, and when
+   it names a launcher the answer holds `"hook_left": true`. If this step fails, the `STOP` and `DISABLE` it wrote are
+   deleted again, so a running Backpocket goes on as before and its next exit is not taken for an uninstall.
 2. Stops Backpocket: SIGTERM to the launcher, then SIGTERM to the daemon, which with `STOP` present undoes its changes
    on the way out (the tunnel with its kill switch and firewall chains, the speed limits, the accelerator). SIGKILL
    after 30 s, only if the pid's command line still says it is that daemon. An old `/data/homenet` install is stopped
@@ -196,13 +201,14 @@ Leaves a stock router. The installer reboots afterwards.
    Stock rules and qdiscs are not touched.
 4. Removes `/data/backpocket` and `/data/homenet`.
 
-`removed` lists `"hook"` when rc.local changed, then each folder removed. A second run answers `{"removed":[]}`.
+`removed` lists `"hook"` when rc.local changed, then each folder removed. A second run answers `{"removed":[]}`. Over
+an unusual rc.local that names a launcher: `{"removed":["/data/backpocket"],"hook_left":true}`.
 
 Errors: `stop_failed` (STOP cannot be written, or a daemon does not stop; the folders are still there),
 `rclocal_unreadable`, `rclocal_write_failed`, `remove_failed`.
 
 The page's Remove (`POST /api/v1/system/uninstall`) runs the same steps from the daemon itself: it answers only after
-step 1, with these error codes when step 1 fails.
+step 1, with these error codes when step 1 fails, and with `"hook_left": true` in its answer when the line stays.
 
 ## The files in `/data/backpocket`
 
@@ -227,7 +233,7 @@ What Backpocket Setup does with these commands (for reference; the installer own
 
 - **Install:** push the payload to `/tmp/backpocket-setup/`, `chmod 755`; `selftest`; `selfcheck` (stop on
   `problems`, warn on `conflicts`); `mkdir -p /data/backpocket` and move `backpocket` and `start.sh` there;
-  `migrate` if `installs.homenet.present`; `hook install`; reboot with the stock call. Then
+  `migrate` if `installs.homenet.present`; `hook install --fresh`; reboot with the stock call. Then
   `GET http://192.168.0.1:9191/api/v1/system` reports the version: it needs a session (`POST /api/v1/login` with the
   admin password, API.md); without one, Backpocket 1.0 answers `401 login_required` and older builds `404`.
   Before the router is rebooted, `backpocket version` over adb says the same.
@@ -236,7 +242,8 @@ What Backpocket Setup does with these commands (for reference; the installer own
   target path. Over an install that may be running, copy to a temporary name in `/data/backpocket` first
   (`backpocket.new`), then `mv` it over the real name: a rename on the same filesystem never touches the running
   binary or the launcher a shell is reading.
-- **Repair** (a firmware update removed the hook): `selfcheck`, `hook install`, reboot.
+- **Repair** (a firmware update removed the hook): `selfcheck`, `hook install`, reboot. A Repair that places new
+  files first, as an Install does, ends with `hook install --fresh` instead.
 - **Remove:** `uninstall`, reboot.
 
 ## Error codes

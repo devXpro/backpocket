@@ -764,7 +764,7 @@ func TestLauncherBootGuardLeavesAStockRouter(t *testing.T) {
 	if err := os.WriteFile(rc, []byte("exit 0\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (install.System{Dir: b.dir, RCLocal: rc}).Hook("install"); err != nil {
+	if _, err := (install.System{Dir: b.dir, RCLocal: rc}).Hook("install", false); err != nil {
 		t.Fatal(err)
 	}
 	b.start()

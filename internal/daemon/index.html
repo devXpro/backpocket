@@ -185,7 +185,7 @@
 
     <button class="logout" id="logout">Sign out</button>
   </div>
-  <div id="removed"><div class="state">Backpocket is removed</div><p>The router works as it did before. Restart it to finish.</p></div>
+  <div id="removed"><div class="state">Backpocket is removed</div><p>The router works as it did before. Restart it to finish.</p><p id="hookleft" hidden>One line that started Backpocket stays in the router's start-up file, /etc/rc.local, because Backpocket does not edit that file in its present shape. The line does nothing now.</p></div>
   <div class="err" id="err"></div>
 <script>
 const $ = id => document.getElementById(id);
@@ -696,6 +696,7 @@ $("rmbtn").addEventListener("click", async () => {
   try {
     const r = await post("/api/v1/system/uninstall", { password: pw });
     if (r.status === 202) {
+      $("hookleft").hidden = !(await r.clone().json().catch(() => ({}))).hook_left;
       $("rmpw").value = "";
       gone = true; clearInterval(statusTimer); clearTimeout(sysTimer); stopDevices(); $("err").textContent = "";
       $("main").style.display = "none"; $("removed").style.display = "block";

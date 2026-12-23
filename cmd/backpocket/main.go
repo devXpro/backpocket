@@ -119,7 +119,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: backpocket plan|up|down|status|serve [-profile FILE] [-lan br-lan] [-iface wg0] [-mtu 1380]")
-	fmt.Fprintln(os.Stderr, "       backpocket version|selftest|selfcheck|hook install|hook remove|hook status|migrate|uninstall")
+	fmt.Fprintln(os.Stderr, "       backpocket version|selftest|selfcheck|hook install [--fresh]|hook remove|hook status|migrate|uninstall")
 	os.Exit(2)
 }
 
@@ -342,12 +342,13 @@ func setupSystem(d *daemon.Daemon, dir, version, commit string, logger *log.Logg
 			return install.HookState(rc)
 		},
 		RouterUptime: routerUptime,
-		Uninstall: func() error {
-			if _, err := install.Real(timeoutRunner{timeout: 10 * time.Second}, logger).Unhook(); err != nil {
-				return err
+		Uninstall: func() (bool, error) {
+			_, hookLeft, err := install.Real(timeoutRunner{timeout: 10 * time.Second}, logger).Unhook()
+			if err != nil {
+				return false, err
 			}
 			leave("uninstall")
-			return nil
+			return hookLeft, nil
 		},
 	}
 	return u, nil

@@ -36,7 +36,7 @@ func Main(args []string, s System, out io.Writer) int {
 		}
 		return 1
 	}
-	usage := fail("usage", "backpocket version|selftest|selfcheck|hook install|hook remove|hook status|migrate|uninstall")
+	usage := fail("usage", "backpocket version|selftest|selfcheck|hook install [--fresh]|hook remove|hook status|migrate|uninstall")
 	if len(args) == 0 {
 		return failWith(usage)
 	}
@@ -45,7 +45,13 @@ func Main(args []string, s System, out io.Writer) int {
 		err error
 	)
 	switch cmd := args[0]; {
-	case len(args) > 2 || len(args) == 2 && cmd != "hook" || cmd == "hook" && len(args) != 2:
+	case cmd == "hook":
+		if len(args) == 2 || len(args) == 3 && args[2] == "--fresh" {
+			v, err = s.Hook(args[1], len(args) == 3)
+		} else {
+			err = usage
+		}
+	case len(args) > 1:
 		err = usage
 	case cmd == "version":
 		v = Version()
@@ -53,8 +59,6 @@ func Main(args []string, s System, out io.Writer) int {
 		v, err = selftest()
 	case cmd == "selfcheck":
 		v = s.SelfCheck()
-	case cmd == "hook":
-		v, err = s.Hook(args[1])
 	case cmd == "migrate":
 		v, err = s.Migrate()
 	case cmd == "uninstall":

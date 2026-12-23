@@ -1,8 +1,12 @@
 package install
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"io"
 	"log"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -117,18 +121,69 @@ func TestTeardownLeavesAStockRouterAlone(t *testing.T) {
 }
 
 // Review finding 8: an unusual rc.local does not stop an uninstall. It stays
-// as it is: its line does nothing once the folder is gone.
+// as it is: its line does nothing once the folder is gone. Second pass,
+// finding 8: the answer says the line is left (hook_left).
 func TestUninstallLeavesAnUnusualRCLocalAlone(t *testing.T) {
-	f := newFakeSys(t)
-	write(t, filepath.Join(f.s.Dir, layout.Binary), "binary", 0o755)
-	weird := "if [ -f /x ]; then\n\t" + HookLine + "\nfi\nexit 0\n"
-	write(t, f.s.RCLocal, weird, 0o644)
-	res, err := f.s.Uninstall()
-	if err != nil || !slices.Equal(res.Removed, []string{f.s.Dir}) {
-		t.Fatalf("uninstall: %+v %v", res, err)
+	for _, c := range []struct {
+		rc       string
+		hookLeft bool
+	}{
+		{"if [ -f /x ]; then\n\t" + HookLine + "\nfi\nexit 0\n", true},
+		{"if [ -f /x ]; then\n\t" + LegacyHookLine + "\nfi\nexit 0\n", true},
+		{"if [ -f /x ]; then\n\techo hi\nfi\nexit 0\n", false}, // unusual, but nothing of Backpocket's in it
+	} {
+		f := newFakeSys(t)
+		write(t, filepath.Join(f.s.Dir, layout.Binary), "binary", 0o755)
+		write(t, f.s.RCLocal, c.rc, 0o644)
+		var out bytes.Buffer
+		if code := Main([]string{"uninstall"}, f.s, &out); code != 0 {
+			t.Fatalf("uninstall: exit %d %s", code, out.String())
+		}
+		var res UninstallResult
+		if err := json.Unmarshal(out.Bytes(), &res); err != nil || !slices.Equal(res.Removed, []string{f.s.Dir}) || res.HookLeft != c.hookLeft {
+			t.Errorf("uninstall over %q: %s (%v)", c.rc, out.String(), err)
+		}
+		if strings.Contains(out.String(), "hook_left") != c.hookLeft {
+			t.Errorf("hook_left must be in the JSON only when the line is left: %s", out.String())
+		}
+		if read(t, f.s.RCLocal) != c.rc {
+			t.Error("an unusual rc.local was changed")
+		}
 	}
-	if read(t, f.s.RCLocal) != weird {
-		t.Error("an unusual rc.local was changed")
+}
+
+// Review 2, finding 4: a Remove whose rc.local step fails takes back the STOP
+// (and an old install's DISABLE) it wrote, so the daemon's next exit is not
+// taken for an uninstall; the error says why. A STOP that was there before
+// stays.
+func TestUnhookTakesBackItsStopWhenTheHookStays(t *testing.T) {
+	for _, stopBefore := range []bool{false, true} {
+		f := newFakeSys(t)
+		oldInstall(f)
+		write(t, filepath.Join(f.s.Dir, layout.Binary), "binary", 0o755)
+		if stopBefore {
+			write(t, filepath.Join(f.s.Dir, layout.Stop), "the owner's\n", 0o644)
+		}
+		write(t, f.s.RCLocal, withHook(stockLike), 0o644)
+		etc := filepath.Dir(f.s.RCLocal)
+		if err := os.Chmod(etc, 0o555); err != nil { // rc.local cannot be replaced
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(etc, 0o755) })
+		changed, _, err := f.s.Unhook()
+		var e *Error
+		if !errors.As(err, &e) || e.Code != "rclocal_write_failed" || changed {
+			t.Fatalf("unhook over a read-only /etc: %v %v", changed, err)
+		}
+		if got := exists(filepath.Join(f.s.Dir, layout.Stop)); got != stopBefore {
+			t.Errorf("STOP there before %v, after %v", stopBefore, got)
+		}
+		if exists(filepath.Join(f.s.OldDir, layout.Disable)) {
+			t.Error("the old install's DISABLE must go too")
+		}
+		if read(t, f.s.RCLocal) != withHook(stockLike) {
+			t.Error("rc.local changed")
+		}
 	}
 }
 
@@ -138,15 +193,15 @@ func TestUnhookWritesStopAndRemovesTheHook(t *testing.T) {
 	f := newFakeSys(t)
 	write(t, filepath.Join(f.s.Dir, layout.Binary), "binary", 0o755)
 	write(t, f.s.RCLocal, withHook(stockLike), 0o644)
-	changed, err := f.s.Unhook()
-	if err != nil || !changed || !exists(filepath.Join(f.s.Dir, layout.Stop)) || read(t, f.s.RCLocal) != stockLike {
+	changed, hookLeft, err := f.s.Unhook()
+	if err != nil || !changed || hookLeft || !exists(filepath.Join(f.s.Dir, layout.Stop)) || read(t, f.s.RCLocal) != stockLike {
 		t.Errorf("unhook: %v %v, rc.local:\n%s", changed, err, read(t, f.s.RCLocal))
 	}
 	if len(f.signals) != 0 || !exists(f.s.Dir) {
 		t.Error("Unhook must not stop or remove anything yet")
 	}
 	// Twice: nothing more to do.
-	if changed, err := f.s.Unhook(); err != nil || changed {
+	if changed, _, err := f.s.Unhook(); err != nil || changed {
 		t.Errorf("second unhook: %v %v", changed, err)
 	}
 }

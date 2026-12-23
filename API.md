@@ -381,8 +381,10 @@ own login like `POST /api/v1/login` (same answers: `400 password_required`, `401
 locked`, `502 login_check_failed`). Then Backpocket writes STOP and removes its `/etc/rc.local` line, and only then
 answers `202 {"ok": true}`: from that moment nothing starts it again. After the answer it stops: it undoes the
 tunnel, the speed limits and the accelerator, removes its folder (and an old `/data/homenet`), and exits. The router
-works as before; restart it to finish. If the first part fails, nothing is answered as done: `500` with `stop_failed`,
-`rclocal_unreadable` or `rclocal_write_failed`.
+works as before; restart it to finish. An `/etc/rc.local` of a shape Backpocket does not edit keeps its line, which
+does nothing once the folder is gone; the answer then is `202 {"ok": true, "hook_left": true}`. If the first part
+fails, nothing is answered as done and nothing stays changed (the STOP written is deleted again, so Backpocket goes
+on as before): `500` with `stop_failed`, `rclocal_unreadable` or `rclocal_write_failed`.
 
 ## Limits
 
@@ -490,4 +492,5 @@ mark are fine.
     that changes the launcher is only for Backpocket Setup); `installing` lasts until the new build has run healthy
     for 5 minutes, and `busy` answers check and install during that time; `available.size` counts only the binary,
     the one file an update downloads; the uninstall answers after STOP and the hook removal, and with their errors.
-    The page and the API follow the LAN's address when the owner changes it (the Host check with them).
+    The page and the API follow the LAN's address when the owner changes it (the Host check with them). The
+    uninstall's `202` may hold `"hook_left": true` (an unusual rc.local keeps its line).

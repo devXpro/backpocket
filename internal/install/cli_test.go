@@ -55,6 +55,7 @@ func TestCommandContract(t *testing.T) {
 		{[]string{"hook", "status"}, `{"changed":false,"hook":"absent"}`},
 		{[]string{"hook", "install"}, `{"changed":true,"hook":"installed"}`},
 		{[]string{"hook", "install"}, `{"changed":false,"hook":"installed"}`},
+		{[]string{"hook", "install", "--fresh"}, `{"changed":false,"hook":"installed"}`},
 		{[]string{"hook", "remove"}, `{"changed":true,"hook":"absent"}`},
 		{[]string{"migrate"}, `{"items":[],"migrated":false}`},
 		{[]string{"uninstall"}, `{"removed":["` + f.s.Dir + `"]}`},
@@ -72,6 +73,9 @@ func TestCommandContract(t *testing.T) {
 		{nil, 2, "usage"},
 		{[]string{"hook"}, 2, "usage"},
 		{[]string{"hook", "frob"}, 2, "usage"},
+		{[]string{"hook", "install", "--frsh"}, 2, "usage"},
+		{[]string{"hook", "remove", "--fresh"}, 2, "usage"},
+		{[]string{"hook", "install", "--fresh", "x"}, 2, "usage"},
 		{[]string{"version", "extra"}, 2, "usage"},
 		{[]string{"frob"}, 2, "usage"},
 		{[]string{"hook", "install"}, 1, "rclocal_missing"}, // rc.local went with... nothing: see below

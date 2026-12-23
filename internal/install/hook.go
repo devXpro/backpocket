@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/devXpro/backpocket/internal/atomicfile"
@@ -26,7 +27,7 @@ const (
 	HookAbsent    = "absent"
 )
 
-// HookResult is the answer of "backpocket hook install|remove|status".
+// HookResult is the answer of "backpocket hook install [--fresh]|remove|status".
 type HookResult struct {
 	Hook    string `json:"hook"`
 	Changed bool   `json:"changed"`
@@ -245,16 +246,23 @@ func withoutHooks(lines []line) []line {
 	return out
 }
 
-// startBlockers keep Backpocket from starting, or roll it back to a build a
-// reinstall replaced: hook install clears them, because installing the hook
-// means "start this build".
-var startBlockers = []string{layout.Disable, layout.Stop, layout.FailedBoots, layout.BootFailed, layout.SlowStart,
-	layout.PendingUpdate, layout.PendingFails, layout.RolledBack, layout.Binary + layout.Prev, layout.Launcher + layout.Prev}
+// startBlockers keep Backpocket from starting: every hook install clears
+// them, because installing the hook means "start this build".
+var startBlockers = []string{layout.Disable, layout.Stop, layout.FailedBoots, layout.BootFailed, layout.SlowStart}
 
-// Hook runs "backpocket hook install|remove|status".
-func (s System) Hook(action string) (HookResult, error) {
-	if action != "install" && action != "remove" && action != "status" {
-		return HookResult{}, fail("usage", "hook install|remove|status")
+// updateLeftovers are an update's: they would roll the build back to the one
+// before that update. "hook install --fresh" clears them as well; Setup asks
+// for it only after placing new files, which an old .prev must never replace.
+// A plain hook install keeps them, so an update still pending keeps its way
+// back.
+var updateLeftovers = []string{layout.PendingUpdate, layout.PendingFails, layout.RolledBack,
+	layout.Binary + layout.Prev, layout.Launcher + layout.Prev}
+
+// Hook runs "backpocket hook install|remove|status"; fresh ("hook install
+// --fresh") also clears an update's leftovers.
+func (s System) Hook(action string, fresh bool) (HookResult, error) {
+	if action != "install" && action != "remove" && action != "status" || fresh && action != "install" {
+		return HookResult{}, fail("usage", "hook install [--fresh]|remove|status")
 	}
 	rc, err := os.ReadFile(s.RCLocal)
 	switch {
@@ -286,7 +294,11 @@ func (s System) Hook(action string) (HookResult, error) {
 		s.logf("rc.local: hook %s", action)
 	}
 	if action == "install" {
-		for _, name := range startBlockers {
+		clear := startBlockers
+		if fresh {
+			clear = append(slices.Clone(startBlockers), updateLeftovers...)
+		}
+		for _, name := range clear {
 			if err := os.Remove(filepath.Join(s.Dir, name)); err == nil {
 				s.logf("removed %s: this build starts at the next boot", name)
 				changed = true

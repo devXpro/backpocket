@@ -31,7 +31,9 @@ type System struct {
 	Device          func() device.Info // model and firmware (ubus)
 	Hook            func() string      // the rc.local hook: installed | absent
 	RouterUptime    func() int64       // seconds since the router booted
-	Uninstall       func() error       // writes STOP and removes the hook now; the rest after the answer, then the daemon exits
+	// Uninstall writes STOP and removes the hook now (hookLeft: an unusual
+	// rc.local keeps it); the rest comes after the answer, then the daemon exits.
+	Uninstall func() (hookLeft bool, err error)
 }
 
 // SystemView is GET /api/v1/system.
@@ -147,7 +149,8 @@ func (d *Daemon) uninstall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Log.Printf("uninstall: requested from %s", r.RemoteAddr)
-	if err := d.System.Uninstall(); err != nil { // STOP and the hook removal, before any answer
+	hookLeft, err := d.System.Uninstall() // STOP and the hook removal, before any answer
+	if err != nil {
 		d.Log.Printf("uninstall: %v", err)
 		var e *install.Error
 		if errors.As(err, &e) {
@@ -157,7 +160,11 @@ func (d *Daemon) uninstall(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusAccepted, map[string]bool{"ok": true})
+	answer := map[string]bool{"ok": true}
+	if hookLeft {
+		answer["hook_left"] = true
+	}
+	writeJSON(w, http.StatusAccepted, answer)
 }
 
 // checkPassword checks the admin password with the router's own login and

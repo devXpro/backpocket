@@ -16,7 +16,8 @@ import (
 
 // UninstallResult is the answer of "backpocket uninstall".
 type UninstallResult struct {
-	Removed []string `json:"removed"` // "hook", then the folders removed
+	Removed  []string `json:"removed"`             // "hook", then the folders removed
+	HookLeft bool     `json:"hook_left,omitempty"` // an unusual rc.local keeps its Backpocket line (it does nothing once the folder is gone)
 }
 
 // installs are the two folders an uninstall clears, and the file that keeps
@@ -31,36 +32,65 @@ func (s System) installs() []struct{ dir, bin, block string } {
 // Unhook is the part of an uninstall that must be done before anything is
 // reported: STOP for Backpocket's launcher (DISABLE for an old homenet one)
 // and the rc.local lines removed. From then on nothing starts Backpocket
-// again, whatever happens to the rest. An unusual rc.local is left as it is:
-// its line does nothing once the folder is gone. It reports whether rc.local
-// changed.
-func (s System) Unhook() (bool, error) {
+// again, whatever happens to the rest. When it fails, the STOP and DISABLE it
+// created go again: the daemon keeps running as before, and its next exit is
+// not taken for an uninstall. An unusual rc.local is left as it is (hookLeft
+// when it names a launcher): its line does nothing once the folder is gone.
+// changed says whether rc.local changed.
+func (s System) Unhook() (changed, hookLeft bool, err error) {
+	var created []string
+	defer func() {
+		if err != nil {
+			for _, path := range created {
+				_ = os.Remove(path)
+			}
+		}
+	}()
 	for _, in := range s.installs() {
 		if !exists(in.dir) {
 			continue
 		}
-		if err := os.WriteFile(filepath.Join(in.dir, in.block), []byte("uninstall\n"), 0o644); err != nil {
-			return false, fail("stop_failed", "%v", err)
+		block := filepath.Join(in.dir, in.block)
+		existed := exists(block)
+		if err := os.WriteFile(block, []byte("uninstall\n"), 0o644); err != nil {
+			return false, false, fail("stop_failed", "%v", err)
+		}
+		if !existed {
+			created = append(created, block)
 		}
 	}
 	rc, err := os.ReadFile(s.RCLocal)
 	switch {
 	case errors.Is(err, os.ErrNotExist):
-		return false, nil
+		return false, false, nil
 	case err != nil:
-		return false, fail("rclocal_unreadable", "%v", err)
+		return false, false, fail("rclocal_unreadable", "%v", err)
 	case !RCLocalUsual(rc):
-		s.logf("uninstall: %s has an unusual shape and stays as it is; its Backpocket line does nothing once the folder is gone", s.RCLocal)
-		return false, nil
+		hookLeft = namesLauncher(rc)
+		if hookLeft {
+			s.logf("uninstall: %s has an unusual shape and stays as it is; its Backpocket line does nothing once the folder is gone", s.RCLocal)
+		}
+		return false, hookLeft, nil
 	}
 	next, _ := RemoveHooks(rc)
 	if bytes.Equal(next, rc) {
-		return false, nil
+		return false, false, nil
 	}
 	if err := s.writeRCLocal(rc, next, false); err != nil {
-		return false, err
+		return false, false, err
 	}
-	return true, nil
+	return true, false, nil
+}
+
+// namesLauncher reports whether rc.local names Backpocket's launcher, or an
+// old homenet one, anywhere.
+func namesLauncher(rc []byte) bool {
+	for _, dir := range []string{layout.Dir, layout.OldDir} {
+		if bytes.Contains(rc, []byte(dir+"/"+layout.Launcher)) {
+			return true
+		}
+	}
+	return false
 }
 
 // Uninstall leaves a stock router: Unhook, then it stops Backpocket (the
@@ -71,13 +101,14 @@ func (s System) Unhook() (bool, error) {
 // has stopped its loops before.
 func (s System) Uninstall() (UninstallResult, error) {
 	res := UninstallResult{Removed: []string{}}
-	unhooked, err := s.Unhook()
+	unhooked, hookLeft, err := s.Unhook()
 	if err != nil {
 		return res, err
 	}
 	if unhooked {
 		res.Removed = append(res.Removed, "hook")
 	}
+	res.HookLeft = hookLeft
 	installs := s.installs()
 	for _, in := range installs {
 		if !exists(in.dir) {

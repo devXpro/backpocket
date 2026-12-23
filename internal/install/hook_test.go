@@ -186,14 +186,14 @@ func TestHookRefusesUnusualFiles(t *testing.T) {
 	write(t, filepath.Join(s.Dir, layout.Disable), "x\n", 0o644)
 	var e *Error
 	for _, action := range []string{"install", "remove"} {
-		if _, err := s.Hook(action); !errors.As(err, &e) || e.Code != "rclocal_unusual" {
+		if _, err := s.Hook(action, false); !errors.As(err, &e) || e.Code != "rclocal_unusual" {
 			t.Errorf("hook %s: %v", action, err)
 		}
 	}
 	if read(t, s.RCLocal) != weird || !exists(filepath.Join(s.Dir, layout.Disable)) || exists(filepath.Join(s.Dir, layout.RCLocalBackup)) {
 		t.Error("a refused hook command changed something")
 	}
-	if res, err := s.Hook("status"); err != nil || res.Hook != HookAbsent {
+	if res, err := s.Hook("status", false); err != nil || res.Hook != HookAbsent {
 		t.Errorf("status: %+v %v", res, err)
 	}
 }
@@ -240,11 +240,11 @@ func TestHookCommand(t *testing.T) {
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	res, err := s.Hook("status")
+	res, err := s.Hook("status", false)
 	if err != nil || res != (HookResult{Hook: HookAbsent}) {
 		t.Fatalf("status: %+v %v", res, err)
 	}
-	res, err = s.Hook("install")
+	res, err = s.Hook("install", false)
 	if err != nil || res != (HookResult{Hook: HookInstalled, Changed: true}) {
 		t.Fatalf("install: %+v %v", res, err)
 	}
@@ -260,35 +260,50 @@ func TestHookCommand(t *testing.T) {
 	if entries, _ := os.ReadDir(filepath.Dir(s.RCLocal)); len(entries) != 1 {
 		t.Errorf("temporary files left in /etc: %v", entries)
 	}
-	if res, err := s.Hook("install"); err != nil || res != (HookResult{Hook: HookInstalled}) {
+	if res, err := s.Hook("install", false); err != nil || res != (HookResult{Hook: HookInstalled}) {
 		t.Errorf("second install: %+v %v", res, err)
 	}
-	// Install also clears what keeps Backpocket from starting, and an update's leftovers: a reinstall over an
-	// unconfirmed update must not be rolled back to that update's .prev (review finding 13).
-	cleared := []string{layout.Disable, layout.Stop, layout.FailedBoots, layout.BootFailed, layout.SlowStart, layout.PendingUpdate, layout.PendingFails,
-		layout.RolledBack, layout.Binary + layout.Prev, layout.Launcher + layout.Prev}
-	for _, name := range cleared {
-		write(t, filepath.Join(s.Dir, name), "x\n", 0o644)
-	}
-	if res, err := s.Hook("install"); err != nil || res != (HookResult{Hook: HookInstalled, Changed: true}) {
-		t.Errorf("install over DISABLE: %+v %v", res, err)
-	}
-	for _, name := range cleared {
-		if exists(filepath.Join(s.Dir, name)) {
-			t.Errorf("%s left after install", name)
+	// Install also clears what keeps Backpocket from starting. An update's leftovers stay, so a pending update keeps
+	// its way back (Repair without new files); install --fresh, after Setup placed new files, clears them as well: a
+	// reinstall over an unconfirmed update must not be rolled back to that update's .prev (review findings 13, and
+	// 7 of the second pass).
+	blockers := []string{layout.Disable, layout.Stop, layout.FailedBoots, layout.BootFailed, layout.SlowStart}
+	leftovers := []string{layout.PendingUpdate, layout.PendingFails, layout.RolledBack, layout.Binary + layout.Prev, layout.Launcher + layout.Prev}
+	for _, fresh := range []bool{false, true} {
+		for _, name := range append(slices.Clone(blockers), leftovers...) {
+			write(t, filepath.Join(s.Dir, name), "x\n", 0o644)
+		}
+		if res, err := s.Hook("install", fresh); err != nil || res != (HookResult{Hook: HookInstalled, Changed: true}) {
+			t.Errorf("install (fresh %v) over DISABLE: %+v %v", fresh, res, err)
+		}
+		for _, name := range blockers {
+			if exists(filepath.Join(s.Dir, name)) {
+				t.Errorf("%s left after install (fresh %v)", name, fresh)
+			}
+		}
+		for _, name := range leftovers {
+			if exists(filepath.Join(s.Dir, name)) != !fresh {
+				t.Errorf("%s after install (fresh %v): there %v", name, fresh, exists(filepath.Join(s.Dir, name)))
+			}
 		}
 	}
-	if res, err := s.Hook("remove"); err != nil || res != (HookResult{Hook: HookAbsent, Changed: true}) {
+	for _, action := range []string{"remove", "status"} {
+		var e *Error
+		if _, err := s.Hook(action, true); !errors.As(err, &e) || e.Code != "usage" {
+			t.Errorf("%s --fresh: %v", action, err)
+		}
+	}
+	if res, err := s.Hook("remove", false); err != nil || res != (HookResult{Hook: HookAbsent, Changed: true}) {
 		t.Errorf("remove: %+v %v", res, err)
 	}
 	if got := read(t, s.RCLocal); got != stockLike {
 		t.Errorf("rc.local after remove:\n%s", got)
 	}
-	if res, err := s.Hook("remove"); err != nil || res != (HookResult{Hook: HookAbsent}) {
+	if res, err := s.Hook("remove", false); err != nil || res != (HookResult{Hook: HookAbsent}) {
 		t.Errorf("second remove: %+v %v", res, err)
 	}
 	var e *Error
-	if _, err := s.Hook("frob"); !errors.As(err, &e) || e.Code != "usage" {
+	if _, err := s.Hook("frob", false); !errors.As(err, &e) || e.Code != "usage" {
 		t.Errorf("unknown action: %v", err)
 	}
 }
@@ -296,10 +311,10 @@ func TestHookCommand(t *testing.T) {
 func TestHookCommandEdges(t *testing.T) {
 	s := fsRoot(t)
 	var e *Error
-	if _, err := s.Hook("install"); !errors.As(err, &e) || e.Code != "rclocal_missing" {
+	if _, err := s.Hook("install", false); !errors.As(err, &e) || e.Code != "rclocal_missing" {
 		t.Errorf("install without rc.local: %v", err)
 	}
-	if res, err := s.Hook("remove"); err != nil || res.Hook != HookAbsent || res.Changed {
+	if res, err := s.Hook("remove", false); err != nil || res.Hook != HookAbsent || res.Changed {
 		t.Errorf("remove without rc.local: %+v %v", res, err)
 	}
 	if exists(s.RCLocal) {
@@ -311,7 +326,7 @@ func TestHookCommandEdges(t *testing.T) {
 	if err := os.Symlink("rc.local.real", s.RCLocal); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Hook("install"); err != nil {
+	if _, err := s.Hook("install", false); err != nil {
 		t.Fatal(err)
 	}
 	if st, err := os.Lstat(s.RCLocal); err != nil || st.Mode()&os.ModeSymlink == 0 {
@@ -327,7 +342,7 @@ func TestHookCommandEdges(t *testing.T) {
 func TestRCLocalLabelIsRestored(t *testing.T) {
 	f := newFakeSys(t)
 	write(t, f.s.RCLocal, stockLike, 0o644)
-	if _, err := f.s.Hook("install"); err != nil {
+	if _, err := f.s.Hook("install", false); err != nil {
 		t.Fatal(err)
 	}
 	real, err := filepath.EvalSymlinks(f.s.RCLocal) // the file itself is relabelled
@@ -339,7 +354,7 @@ func TestRCLocalLabelIsRestored(t *testing.T) {
 	}
 	f.r.Calls = nil
 	f.s.LookPath = func(file string) (string, error) { return "", exec.ErrNotFound } // a firmware without it
-	if _, err := f.s.Hook("remove"); err != nil {
+	if _, err := f.s.Hook("remove", false); err != nil {
 		t.Fatalf("remove without restorecon: %v", err)
 	}
 	if len(f.r.Calls) != 0 {

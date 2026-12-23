@@ -72,7 +72,7 @@ func withSystem(t *testing.T) (*env, *fakeUpdater, *int) {
 		Device:       func() device.Info { return device.Info{Model: "MU5250", Firmware: "BD_STDPLMU5250V1.0.0B02"} },
 		Hook:         func() string { return "installed" },
 		RouterUptime: func() int64 { return 3600 },
-		Uninstall:    func() error { removed++; return nil },
+		Uninstall:    func() (bool, error) { removed++; return false, nil },
 	}
 	return e, u, &removed
 }
@@ -175,17 +175,24 @@ func TestSystemUninstallAsksForThePasswordAgain(t *testing.T) {
 		t.Fatal("uninstall ran without the right password")
 	}
 	e.d.Verifier = fakeVerifier{}
-	if rec := e.json(http.MethodPost, "/api/v1/system/uninstall", map[string]string{"password": "s3cret"}); rec.Code != http.StatusAccepted || *removed != 1 {
+	if rec := e.json(http.MethodPost, "/api/v1/system/uninstall", map[string]string{"password": "s3cret"}); rec.Code != http.StatusAccepted || *removed != 1 || strings.TrimSpace(rec.Body.String()) != `{"ok":true}` {
 		t.Errorf("uninstall: %d %s, removed %d", rec.Code, rec.Body, *removed)
 	}
 	if strings.Contains(e.logs.String(), "s3cret") {
 		t.Error("the password reached the log")
 	}
 	// Review finding 10: the page hears about a failure instead of a 202 before the work.
-	e.d.System.Uninstall = func() error { return &install.Error{Code: "rclocal_write_failed", Message: "read-only file system"} }
+	e.d.System.Uninstall = func() (bool, error) {
+		return false, &install.Error{Code: "rclocal_write_failed", Message: "read-only file system"}
+	}
 	wantError(t, e.json(http.MethodPost, "/api/v1/system/uninstall", map[string]string{"password": "s3cret"}), http.StatusInternalServerError, "rclocal_write_failed")
-	e.d.System.Uninstall = func() error { return &install.Error{Code: "stop_failed", Message: "no room for STOP"} }
+	e.d.System.Uninstall = func() (bool, error) { return false, &install.Error{Code: "stop_failed", Message: "no room for STOP"} }
 	wantError(t, e.json(http.MethodPost, "/api/v1/system/uninstall", map[string]string{"password": "s3cret"}), http.StatusInternalServerError, "stop_failed")
+	// Review 2, finding 8: an unusual rc.local keeps its line, and the answer says so.
+	e.d.System.Uninstall = func() (bool, error) { return true, nil }
+	if rec := e.json(http.MethodPost, "/api/v1/system/uninstall", map[string]string{"password": "s3cret"}); rec.Code != http.StatusAccepted || strings.TrimSpace(rec.Body.String()) != `{"hook_left":true,"ok":true}` {
+		t.Errorf("hook left: %d %s", rec.Code, rec.Body)
+	}
 }
 
 func TestPageHasTheSystemSection(t *testing.T) {
@@ -193,7 +200,7 @@ func TestPageHasTheSystemSection(t *testing.T) {
 	rec := e.do(req{method: http.MethodGet, path: "/", noCookie: true})
 	page := rec.Body.String()
 	for _, want := range []string{">System<", "Check for Updates", "Remove Backpocket", `fetch("/api/v1/system"`,
-		`"/api/v1/system/update/install"`, `"/api/v1/system/settings"`, `"/api/v1/system/uninstall"`, "full system rights"} {
+		`"/api/v1/system/update/install"`, `"/api/v1/system/settings"`, `"/api/v1/system/uninstall"`, "full system rights", ".hook_left"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("the page lacks %q", want)
 		}
