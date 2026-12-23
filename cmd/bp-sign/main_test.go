@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -80,5 +81,34 @@ func TestKeygenSignVerify(t *testing.T) {
 	}
 	if _, _, err := call(t, "", "manifest", "-version", "1.0", "-notes", "https://x", bin, launcher); err == nil {
 		t.Error("a bad version must not make a manifest")
+	}
+}
+
+// Review finding 15: the seed goes only into a pipe, never to a terminal or a file.
+func TestKeygenWritesTheSeedOnlyToAPipe(t *testing.T) {
+	file, err := os.Create(filepath.Join(t.TempDir(), "seed"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = file.Close() }()
+	var errOut bytes.Buffer
+	if err := run([]string{"keygen"}, strings.NewReader(""), file, &errOut); err == nil || !strings.Contains(err.Error(), "not a pipe") {
+		t.Errorf("keygen into a file: %v", err)
+	}
+	if st, _ := file.Stat(); st.Size() != 0 || errOut.Len() != 0 {
+		t.Error("keygen wrote something although it refused")
+	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	if err := run([]string{"keygen"}, strings.NewReader(""), w, &errOut); err != nil {
+		t.Errorf("keygen into a pipe: %v", err)
+	}
+	_ = w.Close()
+	seed, _ := io.ReadAll(r)
+	if got, _, err := call(t, string(seed), "pubkey"); err != nil || strings.TrimSpace(got) != strings.TrimSpace(errOut.String()) {
+		t.Errorf("the piped seed does not give the printed public key: %v", err)
 	}
 }

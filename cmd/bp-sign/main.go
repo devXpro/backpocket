@@ -3,7 +3,7 @@
 // from stdin only, never written to a file and never printed, except by
 // keygen to a stdout that is not a terminal.
 //
-//	bp-sign keygen                 new key: the seed to stdout (a pipe), the public key to stderr
+//	bp-sign keygen                 new key: the seed to stdout, a pipe only; the public key to stderr
 //	bp-sign pubkey < seed          the public key of a seed
 //	bp-sign manifest -version V -channel C -date D [-commit X] -notes URL FILE...
 //	                               manifest.json for the files (their names, sha256 and sizes)
@@ -76,12 +76,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) error {
 	return fmt.Errorf("unknown command %q", args[0])
 }
 
-// keygen writes the seed to stdout only when that is not a terminal (a pipe
-// into the Keychain), and the public key to stderr.
+// keygen writes the seed to stdout only when that is a pipe (into the
+// Keychain), never to a terminal or a file, and the public key to stderr.
 func keygen(stdout, stderr io.Writer) error {
 	if f, ok := stdout.(*os.File); ok {
-		if st, err := f.Stat(); err != nil || st.Mode()&os.ModeCharDevice != 0 {
-			return errors.New("stdout is a terminal: pipe the seed into the Keychain (RELEASING.md), it must never be shown")
+		if st, err := f.Stat(); err != nil || st.Mode()&os.ModeNamedPipe == 0 {
+			return errors.New("stdout is not a pipe: pipe the seed into the Keychain (RELEASING.md); it must never be shown or stored in a file")
 		}
 	}
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
