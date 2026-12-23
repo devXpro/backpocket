@@ -296,7 +296,7 @@ second (the call does not wait for them or for the 30 s internet check: read `li
 |---|---|
 | `200` | the Client, with its new `limit` (absent when removed) |
 | `400 bad_request` | not JSON, a bad MAC, a missing or non-integer `down_kbps` / `up_kbps` |
-| `400 limit_out_of_range` | a direction outside 256 … 1 000 000 kbit/s (and not 0): `{"error", "code", "min_kbps": 256, "max_kbps": 1000000}` |
+| `400 limit_out_of_range` | a direction outside 100 … 1 000 000 kbit/s (and not 0): `{"error", "code", "min_kbps": 100, "max_kbps": 1000000}` |
 | `409 own_device` | a limit (not a removal) on the device sending the request (its IP → MAC through the router's ARP and IPv6 neighbour tables) |
 | `500 internal` | the file could not be written; nothing changed |
 
@@ -344,7 +344,7 @@ mark are fine.
 | `unsupported_image` | 415 | create | not a readable JPEG or PNG (HEIC, GIF, a damaged file, …) |
 | `no_profile` | 409 | tunnel | switching on while no profile is active |
 | `bad_request` | 400 | create, rename, tunnel, clients | malformed request: not JSON, a wrong `Content-Type`, two sources in one form, a bad MAC or a missing limit field |
-| `limit_out_of_range` | 400 | clients/limit | a limit outside 256 … 1 000 000 kbit/s; the body adds `min_kbps` and `max_kbps` |
+| `limit_out_of_range` | 400 | clients/limit | a limit outside 100 … 1 000 000 kbit/s; the body adds `min_kbps` and `max_kbps` |
 | `own_device` | 409 | clients/limit | the requester's own device cannot be limited |
 | `login_required` | 401 | every endpoint with a session | no or expired session |
 | `missing_header` | 403 | every state change | no `X-Homenet: 1` |

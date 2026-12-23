@@ -400,7 +400,7 @@ $("pnext").addEventListener("click", async () => {
 });
 
 // Devices: traffic per device, live speed and speed limits (GET /api/v1/clients).
-const steps = [0, 1000, 2000, 5000, 10000, 20000, 50000]; // kbit/s; 0 = No Limit
+const steps = [0, 100, 256, 500, 1000, 2000, 5000, 10000, 20000, 50000]; // kbit/s; 0 = No Limit
 let devices = null, devTimer = null, devBusy = false;
 const opened = new Set();
 function rate(bytesPerSecond) {
@@ -410,7 +410,11 @@ function rate(bytesPerSecond) {
   if (b < 1e9) return (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " Mbit/s";
   return (b / 1e9).toFixed(1) + " Gbit/s";
 }
-function kbps(k) { return k ? (k % 1000 ? (k / 1000).toFixed(1) : k / 1000) + " Mbit/s" : "No Limit"; }
+function kbps(k) {
+  if (!k) return "No Limit";
+  if (k < 1000) return k + " kbit/s";
+  return (k % 1000 ? (k / 1000).toFixed(1) : k / 1000) + " Mbit/s";
+}
 function amount(a) { return "↓ " + bytes(a.down) + "  ↑ " + bytes(a.up); }
 const bands = { "2.4g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz" };
 const paused = {
@@ -499,7 +503,12 @@ function deviceRow(c) {
   if (c.online && (c.down_bytes_per_s >= 1000 || c.up_bytes_per_s >= 1000)) {
     speed.append(el("div", "", "↓ " + rate(c.down_bytes_per_s)), el("div", "", "↑ " + rate(c.up_bytes_per_s)));
   }
-  if (limited) speed.append(el("div", "lim", "limited"));
+  if (limited) {
+    const parts = [];
+    if (c.limit.down_kbps) parts.push("↓ " + kbps(c.limit.down_kbps));
+    if (c.limit.up_kbps) parts.push("↑ " + kbps(c.limit.up_kbps));
+    speed.append(el("div", "lim", "limit " + parts.join(" ")));
+  }
   top.append(txt, speed);
   top.addEventListener("click", () => {
     if (opened.has(c.mac)) opened.delete(c.mac); else opened.add(c.mac);

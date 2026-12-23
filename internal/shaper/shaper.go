@@ -33,7 +33,7 @@ import (
 
 // Limits per direction in kbit/s (0 = unlimited).
 const (
-	MinKbps = 256
+	MinKbps = 100
 	MaxKbps = 1_000_000
 )
 
@@ -581,14 +581,19 @@ func rate(kbps int) string { return strconv.Itoa(kbps) + "kbit" }
 // device's txqueuelen (3000 packets on Wi-Fi, seconds of delay at a few Mbit/s;
 // 32 on an ifb, drops). So: a burst of 10 ms at the rate (at least 15 KB, so the
 // Wi-Fi driver can still aggregate) and a pfifo of about 100 ms (at least 30
-// packets of 1500 bytes).
+// packets of 1500 bytes; below 1 Mbit/s at least 10, else 30 packets would mean
+// seconds of delay: 3.6 s at 100 kbit/s).
 func classCmds(dev string, major, minor, kbps int) [][]string {
 	burst := strconv.Itoa(max(15000, kbps*10/8)) + "b"
+	floor := 30
+	if kbps < 1000 {
+		floor = 10
+	}
 	return [][]string{
 		{"tc", "class", "add", "dev", dev, "parent", strconv.Itoa(major) + ":", "classid", classid(major, minor),
 			"htb", "rate", rate(kbps), "ceil", rate(kbps), "burst", burst, "cburst", burst},
 		{"tc", "qdisc", "add", "dev", dev, "parent", classid(major, minor), "handle", fmt.Sprintf("%x:", 0x100+minor),
-			"pfifo", "limit", strconv.Itoa(max(30, kbps/120))},
+			"pfifo", "limit", strconv.Itoa(max(floor, kbps/120))},
 	}
 }
 

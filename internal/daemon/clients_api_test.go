@@ -132,14 +132,14 @@ func TestClientsLimit(t *testing.T) {
 		`{"mac":"` + phone + `","up_kbps":1000}`, `{"mac":"` + phone + `","down_kbps":"1000","up_kbps":0}`, `[]`} {
 		wantError(t, e.do(req{method: http.MethodPost, path: "/api/v1/clients/limit", body: strings.NewReader(body), ctype: "application/json"}), http.StatusBadRequest, "bad_request")
 	}
-	for _, l := range [][2]int{{255, 0}, {0, 1_000_001}, {-1, 0}} {
+	for _, l := range [][2]int{{99, 0}, {0, 1_000_001}, {-1, 0}} {
 		rec := e.json(http.MethodPost, "/api/v1/clients/limit", map[string]any{"mac": phone, "down_kbps": l[0], "up_kbps": l[1]})
 		wantError(t, rec, http.StatusBadRequest, "limit_out_of_range")
 		var body struct{ MinKbps, MaxKbps int }
 		if json.Unmarshal(rec.Body.Bytes(), &struct {
 			MinKbps *int `json:"min_kbps"`
 			MaxKbps *int `json:"max_kbps"`
-		}{&body.MinKbps, &body.MaxKbps}) != nil || body.MinKbps != 256 || body.MaxKbps != 1_000_000 {
+		}{&body.MinKbps, &body.MaxKbps}) != nil || body.MinKbps != 100 || body.MaxKbps != 1_000_000 {
 			t.Errorf("range: %s", rec.Body)
 		}
 	}

@@ -359,6 +359,15 @@ func TestBusyIFBs(t *testing.T) {
 	}
 }
 
+func TestClassQueueFollowsTheRate(t *testing.T) {
+	for kbps, want := range map[int]string{100: "limit 10", 500: "limit 10", 1000: "limit 30", 5000: "limit 41", 50000: "limit 416"} {
+		got := strings.Join(classCmds("wlan2", 1, 1, kbps)[1], " ")
+		if !strings.HasSuffix(got, want) || !strings.Contains(strings.Join(classCmds("wlan2", 1, 1, kbps)[0], " "), "burst ") {
+			t.Errorf("%d kbit/s: %s", kbps, got)
+		}
+	}
+}
+
 // On the router `tc qdisc show` lists no ifb at all (their noop roots are
 // built in); the unused one is found through `ip -o link show`.
 func TestHiddenNoopIFBIsTaken(t *testing.T) {
