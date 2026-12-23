@@ -416,14 +416,13 @@ func TestLauncherRunsServeWithItsFolder(t *testing.T) {
 func TestUpdateSwapThenLauncherRollback(t *testing.T) {
 	b := newBoot(t, "")
 	b.build("backpocket", "old", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
-	b.put("start.sh", "old launcher\n")
+	b.put("start.sh", "the launcher\n")
 	b.build("downloaded-binary", "new", 1, 1, "")
-	b.put("downloaded-launcher", "new launcher\n")
 	oldBinary := b.file("backpocket")
-	if err := update.Swap(b.dir, filepath.Join(b.dir, "downloaded-binary"), filepath.Join(b.dir, "downloaded-launcher"), "from=1.0.0 to=1.0.1"); err != nil {
+	if err := update.Swap(b.dir, filepath.Join(b.dir, "downloaded-binary"), "from=1.0.0 to=1.0.1"); err != nil {
 		t.Fatal(err)
 	}
-	if b.file("start.sh") != "new launcher" || b.file("pending-update") != "from=1.0.0 to=1.0.1" {
+	if b.file("start.sh") != "the launcher" || b.file("pending-update") != "from=1.0.0 to=1.0.1" {
 		t.Fatalf("after the swap: start.sh %q, pending %q", b.file("start.sh"), b.file("pending-update"))
 	}
 	log := b.start()
@@ -431,7 +430,7 @@ func TestUpdateSwapThenLauncherRollback(t *testing.T) {
 	if got := b.lines(); !slices.Equal(got, want) {
 		t.Errorf("starts %q, want %q\n%s", got, want, log)
 	}
-	for name, content := range map[string]string{"backpocket": oldBinary, "start.sh": "old launcher", "backpocket.prev": "<none>",
+	for name, content := range map[string]string{"backpocket": oldBinary, "start.sh": "the launcher", "backpocket.prev": "<none>",
 		"start.sh.prev": "<none>", "pending-update": "<none>"} {
 		if got := b.file(name); got != content {
 			t.Errorf("%s = %q, want %q", name, got, content)

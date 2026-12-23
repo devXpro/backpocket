@@ -37,9 +37,19 @@ func fileOf(name string, data []byte) File {
 	return File{Name: name, SHA256: hex.EncodeToString(sum[:]), Size: int64(len(data))}
 }
 
+// testLauncher is the launcher of every test release unless one says
+// otherwise; the test routers have it installed.
+const testLauncher = "#!/bin/sh\n# launcher v2\n"
+
 func makeRelease(t *testing.T, key ed25519.PrivateKey, version string, edit func(*Manifest)) release {
 	t.Helper()
-	r := release{version: version, binary: []byte("binary " + version), launcher: []byte("#!/bin/sh\n# launcher " + version + "\n")}
+	return makeReleaseWith(t, key, version, testLauncher, edit)
+}
+
+// makeReleaseWith makes a release whose start.sh is launcher.
+func makeReleaseWith(t *testing.T, key ed25519.PrivateKey, version, launcher string, edit func(*Manifest)) release {
+	t.Helper()
+	r := release{version: version, binary: []byte("binary " + version), launcher: []byte(launcher)}
 	m := Manifest{Version: version, Channel: Stable, Date: "2026-12-24T10:00:00Z", Commit: "abc1234", Models: []string{"MU5250"},
 		NotesURL: "https://github.com/devXpro/backpocket/releases/tag/v" + version,
 		Files:    []File{fileOf(BinaryAsset, r.binary), fileOf(LauncherAsset, r.launcher)}}

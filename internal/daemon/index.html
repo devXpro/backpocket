@@ -607,6 +607,7 @@ function updateLine(u) {
     case "installing": return "Installing…";
     case "failed": return "Failed: " + u.reason;
     case "rolled_back": return "Rolled back from " + u.rolled_back_from + ": it did not start";
+    case "needs_setup": return "Version " + a.version + " needs Backpocket Setup";
   }
   return u.checked_at ? "Up to date" : "Not checked yet";
 }
@@ -626,14 +627,14 @@ function renderSystem(v) {
   const u = v.update || {}, a = u.available, busy = busyStates.includes(u.state);
   $("sver").textContent = v.version;
   $("supd").textContent = updateLine(u);
-  $("supd").className = u.state === "failed" || u.state === "rolled_back" ? "warn" : "";
+  $("supd").className = ["failed", "rolled_back", "needs_setup"].includes(u.state) ? "warn" : "";
   $("slast").textContent = lastLine(u.last);
   $("slastrow").hidden = !u.last;
   for (const b of $("schan").querySelectorAll("button")) { b.classList.toggle("on", b.dataset.ch === v.channel); b.disabled = busy; }
   $("sauto").checked = v.auto_install;
   $("sauto").disabled = busy;
   $("scheck").disabled = busy;
-  const offer = a && (u.state === "available" || (u.state === "failed" && a));
+  const offer = a && !a.needs_setup && (u.state === "available" || u.state === "failed");
   $("sinstall").hidden = !offer;
   if (offer) $("sinstall").textContent = "Install " + a.version + " (" + bytes(a.size) + ")";
   $("snotes").hidden = !a || !a.notes_url;
@@ -672,6 +673,7 @@ Object.assign(messages, {
   busy: "Backpocket is busy with an update. Try again in a moment.",
   no_update: "There is no update to install. Check for Updates first.",
   version_changed: "Another version is available now. Check again.",
+  needs_setup: "This update changes the launcher: install it with Backpocket Setup.",
 });
 $("scheck").addEventListener("click", () => systemCall("POST", "/api/v1/system/update/check", {}));
 $("sinstall").addEventListener("click", () => {

@@ -165,7 +165,7 @@ func newRouter(t *testing.T, g *github, key ed25519.PrivateKey, current string) 
 	t.Helper()
 	r := &router{t: t, dir: t.TempDir(), exits: make(chan struct{}, 1), logs: &bytes.Buffer{}, free: 1 << 30}
 	put(t, filepath.Join(r.dir, layout.Binary), "binary "+current)
-	put(t, filepath.Join(r.dir, layout.Launcher), "#!/bin/sh\n# launcher "+current+"\n")
+	put(t, filepath.Join(r.dir, layout.Launcher), testLauncher)
 	client := g.srv.Client()
 	client.CheckRedirect = RequireHTTPS
 	r.u = r.updater(g, key, current, client)
@@ -185,9 +185,8 @@ func (r *router) updater(g *github, key ed25519.PrivateKey, current string, clie
 			}
 			return strings.TrimPrefix(string(b), "binary "), nil
 		},
-		Syntax: func(script string) error { return nil },
-		Free:   func(string) (int64, error) { return r.free, nil },
-		Exit:   func() { r.exits <- struct{}{} },
+		Free: func(string) (int64, error) { return r.free, nil },
+		Exit: func() { r.exits <- struct{}{} },
 	}
 	u.Load()
 	return u
@@ -211,6 +210,19 @@ func (r *router) settle() Status {
 	return Status{}
 }
 
+// waitState waits until the updater reaches state.
+func (r *router) waitState(state string) Status {
+	r.t.Helper()
+	for range 1000 {
+		if s := r.u.Status(); s.State == state {
+			return s
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	r.t.Fatalf("the updater never got to %s: %+v", state, r.u.Status())
+	return Status{}
+}
+
 func (r *router) check() Status {
 	r.t.Helper()
 	if err := r.u.Check(); err != nil {
@@ -231,7 +243,7 @@ func TestCheckOffersTheChannelsNewestAndDownloadsNothingBig(t *testing.T) {
 
 	s := r.check()
 	if s.State != StateAvailable || s.Available.Version != "1.0.1" || s.Available.Prerelease || s.CheckedAt != "2026-12-24T10:00:00Z" ||
-		s.Available.NotesURL != "https://github.com/devXpro/backpocket/releases/tag/v1.0.1" || s.Available.Size != int64(len("binary 1.0.1")+len("#!/bin/sh\n# launcher 1.0.1\n")) {
+		s.Available.NotesURL != "https://github.com/devXpro/backpocket/releases/tag/v1.0.1" || s.Available.Size != int64(len("binary 1.0.1")) {
 		t.Fatalf("stable: %+v %+v", s, s.Available)
 	}
 	for _, path := range g.assetsServed() {
@@ -279,9 +291,10 @@ func TestInstallSwapsTheBuildAndTheNextStartConfirmsIt(t *testing.T) {
 	if s := r.u.Status(); s.State != StateInstalling {
 		t.Errorf("until the restart the state is installing: %+v", s)
 	}
+	// Only the binary moves; the launcher is Setup's.
 	for name, want := range map[string]string{
 		layout.Binary: string(rel.binary), layout.Binary + ".prev": "binary 1.0.0",
-		layout.Launcher: string(rel.launcher), layout.Launcher + ".prev": "#!/bin/sh\n# launcher 1.0.0\n",
+		layout.Launcher: testLauncher, layout.Launcher + ".prev": "<none>",
 		layout.PendingUpdate: "from=1.0.0 to=1.0.1\n",
 	} {
 		if got := r.file(name); got != want {
@@ -291,19 +304,137 @@ func TestInstallSwapsTheBuildAndTheNextStartConfirmsIt(t *testing.T) {
 	if entries, _ := os.ReadDir(filepath.Join(r.dir, "update")); len(entries) != 0 {
 		t.Errorf("downloads left: %v", entries)
 	}
+	if slices.Contains(g.assetsServed(), "v1.0.1/"+LauncherAsset) {
+		t.Error("the launcher must not be downloaded")
+	}
 
-	// The launcher starts 1.0.1; once healthy it confirms the update.
+	// The launcher starts 1.0.1. Healthy is not enough: the update waits for ConfirmAfter of healthy uptime.
 	next := r.updater(g, key, "1.0.1", r.u.Client)
 	next.Started()
+	if s := next.Status(); s.State != StateInstalling || s.Available != nil {
+		t.Errorf("1.0.1 before its confirmation: %+v", s)
+	}
+	if r.file(layout.PendingUpdate) == "<none>" {
+		t.Error("pending-update must stay until the confirmation")
+	}
+	next.Confirm()
 	s := next.Status()
 	if s.State != StateIdle || s.Last == nil || *s.Last != (Event{Kind: EventInstalled, Version: "1.0.1", From: "1.0.0", At: "2026-12-24T10:00:00Z"}) {
-		t.Errorf("after the restart: %+v %+v", s, s.Last)
+		t.Errorf("after the confirmation: %+v %+v", s, s.Last)
 	}
-	if r.file(layout.PendingUpdate) != "<none>" {
-		t.Error("pending-update must go once the new build is healthy")
+	if r.file(layout.PendingUpdate) != "<none>" || r.file(layout.Binary+".prev") != "binary 1.0.0" {
+		t.Error("the confirmation removes pending-update and keeps .prev")
 	}
 	if err := next.Install(""); !errors.Is(err, ErrNoUpdate) {
 		t.Errorf("install with nothing on offer: %v", err)
+	}
+}
+
+// Review finding 1: a new build offered itself before its confirmation, and
+// installing it replaced the good .prev with itself.
+func TestANewBuildNeverOffersItselfOrInstallsBeforeItsConfirmation(t *testing.T) {
+	key := newKey(t)
+	g := newGitHub(t)
+	g.publish(makeRelease(t, key, "1.0.1", nil), false)
+	r := newRouter(t, g, key, "1.0.0")
+	r.check() // update.json now offers 1.0.1
+	// The swap as an install leaves it, but with update.json still offering 1.0.1, as an older build left it.
+	put(t, filepath.Join(r.dir, layout.Binary+".prev"), "binary 1.0.0")
+	put(t, filepath.Join(r.dir, layout.Binary), "binary 1.0.1")
+	put(t, filepath.Join(r.dir, layout.PendingUpdate), "from=1.0.0 to=1.0.1\n")
+
+	next := r.updater(g, key, "1.0.1", r.u.Client)
+	if s := next.Status(); s.State != StateInstalling || s.Available != nil {
+		t.Fatalf("the new build offers: %+v %+v", s, s.Available)
+	}
+	if b, _ := os.ReadFile(filepath.Join(r.dir, "update.json")); strings.Contains(string(b), `"available"`) {
+		t.Errorf("the stale offer must leave update.json: %s", b)
+	}
+	if err := next.Install(""); !errors.Is(err, ErrBusy) {
+		t.Errorf("install before the confirmation: %v", err)
+	}
+	if err := next.Check(); !errors.Is(err, ErrBusy) {
+		t.Errorf("check before the confirmation: %v", err)
+	}
+	// Even an offer that slipped in is refused when it is not newer, or was rolled back here.
+	next.Confirm()
+	for _, v := range []string{"1.0.0", "1.0.1"} {
+		next.mu.Lock()
+		next.saved.Available = &offer{Release: Release{Version: v}}
+		next.mu.Unlock()
+		if err := next.Install(""); !errors.Is(err, ErrNoUpdate) {
+			t.Errorf("an offer of %s on 1.0.1: %v", v, err)
+		}
+	}
+	next.mu.Lock()
+	next.saved.Available, next.saved.Skip = &offer{Release: Release{Version: "1.0.2"}}, "1.0.2"
+	next.mu.Unlock()
+	if err := next.Install(""); !errors.Is(err, ErrNoUpdate) {
+		t.Errorf("an offer of a rolled-back version: %v", err)
+	}
+	if r.file(layout.Binary+".prev") != "binary 1.0.0" {
+		t.Error("the good .prev was touched")
+	}
+	// A skipped version left in update.json is dropped at the start, too.
+	put(t, filepath.Join(r.dir, "update.json"), `{"available":{"version":"1.0.2","size":1,"notes_url":"https://x","prerelease":false,"assets":{}},"skip":"1.0.2"}`)
+	if s := r.updater(g, key, "1.0.1", r.u.Client).Status(); s.Available != nil {
+		t.Errorf("a rolled-back version offered at the start: %+v", s)
+	}
+}
+
+// Review finding 3: the launcher is never updated over the air.
+func TestALauncherChangeNeedsSetup(t *testing.T) {
+	key := newKey(t)
+	g := newGitHub(t)
+	g.publish(makeReleaseWith(t, key, "1.0.1", "#!/bin/sh\n# launcher v3\n", nil), false)
+	r := newRouter(t, g, key, "1.0.0")
+	on := true
+	if _, err := r.u.SetSettings(nil, &on); err != nil { // auto-install must not take it either
+		t.Fatal(err)
+	}
+	s := r.check()
+	if s.State != StateNeedsSetup || s.Available == nil || !s.Available.NeedsSetup || s.Reason != "this update needs Backpocket Setup" {
+		t.Fatalf("a launcher change: %+v %+v", s, s.Available)
+	}
+	if err := r.u.Install("1.0.1"); !errors.Is(err, ErrNeedsSetup) {
+		t.Errorf("install: %v", err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(r.exits) != 0 || r.file(layout.Binary) != "binary 1.0.0" || slices.Contains(g.assetsServed(), "v1.0.1/"+BinaryAsset) {
+		t.Errorf("something was downloaded or installed: %q", g.assetsServed())
+	}
+	// Setup placed the new launcher: the same release now installs over the air (auto-install is on).
+	put(t, filepath.Join(r.dir, layout.Launcher), "#!/bin/sh\n# launcher v3\n")
+	if err := r.u.Check(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-r.exits:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("after Setup placed the launcher: %+v\n%s", r.u.Status(), r.logs)
+	}
+	if r.file(layout.Binary) != "binary 1.0.1" || r.file(layout.Launcher) != "#!/bin/sh\n# launcher v3\n" {
+		t.Errorf("binary %q, launcher %q", r.file(layout.Binary), r.file(layout.Launcher))
+	}
+}
+
+// Review finding 12: the manifest's channel is checked.
+func TestStableTakesOnlyStableBuilds(t *testing.T) {
+	key := newKey(t)
+	g := newGitHub(t)
+	// A beta build released without the pre-release flag (a promotion by flipping the flag) is GitHub's "latest".
+	g.publish(makeRelease(t, key, "1.1.0-beta.2", func(m *Manifest) { m.Channel = Beta }), false)
+	r := newRouter(t, g, key, "1.0.0")
+	if s := r.check(); s.State != StateFailed || !strings.Contains(s.Reason, "takes only stable") || s.Available != nil {
+		t.Errorf("stable router, beta build: %+v", s)
+	}
+	r2 := newRouter(t, g, key, "1.0.0")
+	beta := Beta
+	if _, err := r2.u.SetSettings(&beta, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s := r2.check(); s.State != StateAvailable || s.Available.Version != "1.1.0-beta.2" {
+		t.Errorf("beta router, beta build: %+v", s)
 	}
 }
 
@@ -315,18 +446,16 @@ func TestInstallRefusesABadBuild(t *testing.T) {
 	}{
 		"tampered binary": {func(g *github, r *router) { g.files["v1.0.1/"+BinaryAsset] = []byte("binary 1.0.X") }, "sha256"},
 		"longer binary":   {func(g *github, r *router) { g.files["v1.0.1/"+BinaryAsset] = []byte("binary 1.0.1 and more") }, "larger"},
-		"shorter launcher": {func(g *github, r *router) {
-			g.files["v1.0.1/"+LauncherAsset] = []byte("#!/bin/sh\n")
-		}, "bytes"},
+		"shorter binary":  {func(g *github, r *router) { g.files["v1.0.1/"+BinaryAsset] = []byte("binary") }, "bytes"},
 		"does not run": {func(g *github, r *router) {
 			r.u.Selftest = func(string) (string, error) { return "", errors.New("exec format error") }
 		}, "does not run on this router"},
 		"says another version": {func(g *github, r *router) {
 			r.u.Selftest = func(string) (string, error) { return "1.0.0", nil }
 		}, "says it is"},
-		"launcher does not parse": {func(g *github, r *router) {
-			r.u.Syntax = func(string) error { return errors.New("syntax error: unexpected fi") }
-		}, "does not parse"},
+		"launcher changed since the check": {func(g *github, r *router) {
+			put(t, filepath.Join(r.dir, layout.Launcher), "#!/bin/sh\n# by hand\n")
+		}, "needs Backpocket Setup"},
 		"no space":      {func(g *github, r *router) { r.free = 100 }, "not enough space"},
 		"manifest gone": {func(g *github, r *router) { delete(g.files, "v1.0.1/"+ManifestAsset) }, "404"},
 	} {
@@ -440,7 +569,7 @@ func TestStableUsesTheDownloadLinksNotTheAPI(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatalf("no restart into 1.0.1: %+v\n%s", r.u.Status(), r.logs)
 	}
-	for _, name := range []string{ManifestAsset, SignatureAsset, BinaryAsset, LauncherAsset} {
+	for _, name := range []string{ManifestAsset, SignatureAsset, BinaryAsset} {
 		if !slices.Contains(g.assetsServed(), "v1.0.1/"+name) {
 			t.Errorf("install did not fetch %s from v1.0.1: %q", name, g.assetsServed())
 		}
@@ -529,11 +658,19 @@ func TestLauncherNotesBecomeTheStatus(t *testing.T) {
 			t.Errorf("%s must be taken in", name)
 		}
 	}
-	// An update that never got to the swap of the binary: the old build runs.
+	// An update that never got to the swap of the binary: the old build runs, the next start says so.
 	put(t, filepath.Join(r.dir, layout.PendingUpdate), "from=1.0.0 to=1.0.2\n")
-	r.u.Started()
-	if l := r.u.Status().Last; l == nil || l.Kind != EventFailed || l.Version != "1.0.2" {
-		t.Errorf("interrupted: %+v", l)
+	put(t, filepath.Join(r.dir, layout.PendingFails), "2\n")
+	again := r.updater(g, key, "1.0.0", r.u.Client)
+	if s := again.Status(); s.State != StateInstalling {
+		t.Errorf("before the healthy start: %+v", s)
+	}
+	again.Started()
+	if l := again.Status().Last; l == nil || l.Kind != EventFailed || l.Version != "1.0.2" || again.Status().State == StateInstalling {
+		t.Errorf("interrupted: %+v %+v", l, again.Status())
+	}
+	if r.file(layout.PendingUpdate) != "<none>" || r.file(layout.PendingFails) != "<none>" {
+		t.Error("an interrupted update must be cleared for the launcher too")
 	}
 }
 
@@ -564,8 +701,10 @@ func TestAutoInstall(t *testing.T) {
 	r2 := newRouter(t, g2, key, "1.0.0")
 	_, _ = r2.u.SetSettings(nil, &on)
 	r2.u.Selftest = func(string) (string, error) { return "", errors.New("exec format error") }
-	r2.check()
-	r2.settle()
+	if err := r2.u.Check(); err != nil {
+		t.Fatal(err)
+	}
+	r2.waitState(StateFailed) // the auto-install ran and failed
 	if s := r2.check(); s.State != StateAvailable || len(r2.exits) != 0 {
 		t.Errorf("after a failed install: %+v", s)
 	}

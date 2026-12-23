@@ -184,6 +184,8 @@ func updateError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "no_update", err.Error())
 	case errors.Is(err, update.ErrVersionChanged):
 		writeError(w, http.StatusConflict, "version_changed", err.Error())
+	case errors.Is(err, update.ErrNeedsSetup):
+		writeError(w, http.StatusConflict, "needs_setup", err.Error())
 	case errors.Is(err, update.ErrChannel):
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 	default:

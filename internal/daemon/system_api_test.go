@@ -53,6 +53,8 @@ func (f *fakeUpdater) Install(version string) error {
 		return update.ErrNoUpdate
 	case version != "" && version != f.status.Available.Version:
 		return update.ErrVersionChanged
+	case f.status.Available.NeedsSetup:
+		return update.ErrNeedsSetup
 	}
 	f.install = append(f.install, version)
 	f.status.State = update.StateDownloading
@@ -133,6 +135,15 @@ func TestSystemUpdates(t *testing.T) {
 		t.Errorf("a second install while downloading: %d", rec.Code)
 	}
 	wantError(t, e.do(req{method: http.MethodPost, path: "/api/v1/system/update/check"}), http.StatusConflict, "busy")
+	// An update that changes the launcher is only for Backpocket Setup.
+	saved := u.status
+	u.status = update.Status{State: update.StateNeedsSetup, Reason: update.ErrNeedsSetup.Error(),
+		Available: &update.Release{Version: "1.0.2", Size: 1, NotesURL: "https://x", NeedsSetup: true}}
+	wantError(t, e.json(http.MethodPost, "/api/v1/system/update/install", map[string]string{"version": "1.0.2"}), http.StatusConflict, "needs_setup")
+	if v := e.system(); v.Update.State != "needs_setup" || !v.Update.Available.NeedsSetup {
+		t.Errorf("needs_setup in the system view: %+v", v.Update)
+	}
+	u.status = saved
 	if len(u.install) != 1 || u.install[0] != "1.0.1" {
 		t.Errorf("installs %q", u.install)
 	}

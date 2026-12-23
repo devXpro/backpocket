@@ -240,6 +240,9 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 	signal.Notify(sig, syscall.SIGTERM, syscall.SIGINT)
 	deadline := time.NewTimer(startupLimit)
 	defer deadline.Stop()
+	// An update is confirmed only after ConfirmAfter of healthy uptime without a break; until then the
+	// launcher still rolls it back if it keeps failing.
+	var confirm *time.Timer
 	why := ""
 	for running := true; running; {
 		select {
@@ -248,7 +251,8 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 			deadline.Stop()
 			hang.Stop()
 			_ = os.Remove(filepath.Join(dir, layout.FailedBoots)) // this boot no longer counts as failed
-			updater.Started()                                     // confirms an update: no rollback from now on
+			updater.Started()                                     // takes in the launcher's notes
+			confirm = time.AfterFunc(update.ConfirmAfter, updater.Confirm)
 			logger.Printf("healthy: %s serves its page and its start-up is done", version)
 		case <-deadline.C:
 			err = fmt.Errorf("start-up did not finish within %s", startupLimit)
@@ -264,6 +268,9 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 		}
 	}
 	hang.Stop() // the shutdown below may take its time (STOP waits for the loops)
+	if confirm != nil {
+		confirm.Stop() // a build that stops before ConfirmAfter stays unconfirmed
+	}
 	close(stop)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -301,7 +308,7 @@ func setupSystem(d *daemon.Daemon, dir, version, commit string, logger *log.Logg
 	u := &update.Updater{
 		Dir: dir, API: update.DefaultAPI, Client: &http.Client{CheckRedirect: update.RequireHTTPS}, Keys: keys,
 		Current: version, Model: func() string { return dev().Model }, Now: time.Now, Log: logger,
-		Selftest: selftestBinary, Syntax: shellSyntax, Free: freeSpace,
+		Selftest: selftestBinary, Free: freeSpace,
 		Exit: func() { leave("update") },
 	}
 	u.Load()
@@ -370,16 +377,6 @@ func selftestBinary(bin string) (string, error) {
 		return "", fmt.Errorf("unexpected answer %q", out)
 	}
 	return r.Version, nil
-}
-
-// shellSyntax checks a launcher with the router's own shell.
-func shellSyntax(script string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if out, err := exec.CommandContext(ctx, "/bin/sh", "-n", script).CombinedOutput(); err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
 }
 
 // freeSpace returns the bytes free to us on dir's filesystem.

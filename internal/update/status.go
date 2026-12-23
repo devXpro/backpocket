@@ -6,9 +6,10 @@ const (
 	StateChecking    = "checking"    // asking GitHub
 	StateAvailable   = "available"   // a newer build is out: Available says which and how big
 	StateDownloading = "downloading" // Downloaded of Available.Size bytes so far
-	StateInstalling  = "installing"  // checking the files, the self-test, the swap; then Backpocket restarts
+	StateInstalling  = "installing"  // the checks and the swap; then the new build runs until it is confirmed
 	StateFailed      = "failed"      // the last check or install failed: Reason says why
 	StateRolledBack  = "rolled_back" // the new build did not start, the launcher went back: RolledBackFrom
+	StateNeedsSetup  = "needs_setup" // Available changes the launcher: only Backpocket Setup installs it
 )
 
 // Channels.
@@ -20,10 +21,11 @@ const (
 // Release is an update on offer.
 type Release struct {
 	Version    string `json:"version"`
-	Size       int64  `json:"size"` // bytes to download: the binary and the launcher
+	Size       int64  `json:"size"` // bytes Install downloads: the binary
 	NotesURL   string `json:"notes_url"`
 	Date       string `json:"date,omitempty"`
 	Prerelease bool   `json:"prerelease"`
+	NeedsSetup bool   `json:"needs_setup,omitempty"` // its launcher differs from the installed one: Setup installs it
 }
 
 // Event is the last thing that happened to the build, kept across restarts.

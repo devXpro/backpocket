@@ -31,7 +31,8 @@ func TestSwapKeepsThePreviousBuild(t *testing.T) {
 	dir := t.TempDir()
 	bin, launcher := filepath.Join(dir, layout.Binary), filepath.Join(dir, layout.Launcher)
 	put(t, bin, "v1 binary")
-	put(t, launcher, "v1 launcher")
+	put(t, launcher, "the launcher")
+	put(t, filepath.Join(dir, layout.PendingFails), "3\n") // left from an earlier update
 	// A running process holds the old binary open: it must keep reading the old bytes.
 	running, err := os.Open(bin)
 	if err != nil {
@@ -41,14 +42,14 @@ func TestSwapKeepsThePreviousBuild(t *testing.T) {
 
 	for i, v := range []string{"v2", "v3"} {
 		put(t, filepath.Join(dir, "update", BinaryAsset), v+" binary")
-		put(t, filepath.Join(dir, "update", LauncherAsset), v+" launcher")
 		prev := []string{"v1", "v2"}[i]
-		if err := Swap(dir, filepath.Join(dir, "update", BinaryAsset), filepath.Join(dir, "update", LauncherAsset), "from="+prev+" to="+v); err != nil {
+		if err := Swap(dir, filepath.Join(dir, "update", BinaryAsset), "from="+prev+" to="+v); err != nil {
 			t.Fatal(err)
 		}
 		for path, want := range map[string]string{
-			bin: v + " binary", bin + ".prev": prev + " binary", launcher: v + " launcher", launcher + ".prev": prev + " launcher",
+			bin: v + " binary", bin + ".prev": prev + " binary", launcher: "the launcher", launcher + ".prev": "<none>",
 			filepath.Join(dir, layout.PendingUpdate): "from=" + prev + " to=" + v + "\n",
+			filepath.Join(dir, layout.PendingFails):  "<none>",
 		} {
 			if got := content(t, path); got != want {
 				t.Errorf("%s: %s = %q, want %q", v, filepath.Base(path), got, want)
@@ -67,13 +68,11 @@ func TestSwapKeepsThePreviousBuild(t *testing.T) {
 func TestSwapFailureLeavesTheOldBuild(t *testing.T) {
 	dir := t.TempDir()
 	put(t, filepath.Join(dir, layout.Binary), "v1 binary")
-	put(t, filepath.Join(dir, layout.Launcher), "v1 launcher")
-	put(t, filepath.Join(dir, "update", LauncherAsset), "v2 launcher")
-	// The new binary is missing: the swap fails after the launcher moved.
-	if err := Swap(dir, filepath.Join(dir, "update", BinaryAsset), filepath.Join(dir, "update", LauncherAsset), "from=v1 to=v2"); err == nil {
+	// The new binary is missing: the swap fails after pending-update was written.
+	if err := Swap(dir, filepath.Join(dir, "update", BinaryAsset), "from=v1 to=v2"); err == nil {
 		t.Fatal("swap without a binary must fail")
 	}
-	for name, want := range map[string]string{layout.Binary: "v1 binary", layout.Launcher: "v1 launcher", layout.PendingUpdate: "<none>"} {
+	for name, want := range map[string]string{layout.Binary: "v1 binary", layout.PendingUpdate: "<none>"} {
 		if got := content(t, filepath.Join(dir, name)); got != want {
 			t.Errorf("%s = %q, want %q", name, got, want)
 		}
