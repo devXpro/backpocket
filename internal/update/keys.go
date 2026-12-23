@@ -10,8 +10,11 @@ package update
 // still carries it verifies no update at all. scripts/release.sh refuses to
 // publish while the release key is not in this list.
 var TrustedKeys = []string{
-	PlaceholderKey,
+	ReleaseKey,
 }
 
-// PlaceholderKey stands in for the release key until it is generated.
+// ReleaseKey signs Backpocket's releases since 1.0 (generated 2026-12-23).
+const ReleaseKey = "ZqIWoXYcrykN5vmooGaVb+RQXjcfcQNTkbUfzIFfdH0="
+
+// PlaceholderKey stood in for the release key until it was generated; no build trusts it anymore.
 const PlaceholderKey = "NwQc8vzRw7k7j+YxLC0jSNQjx62WCjjcyo4zlGn6pkM="

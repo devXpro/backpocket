@@ -64,9 +64,9 @@ func TestKeygenSignVerify(t *testing.T) {
 	if out, _, err := call(t, "", "verify", mf, sf, pub); err != nil || !strings.HasPrefix(out, "ok: 1.0.1-beta.1 (beta)") {
 		t.Errorf("verify with the key: %q %v", out, err)
 	}
-	// The built-in keys are the placeholder here: the release script stops on this.
-	if _, _, err := call(t, "", "verify", mf, sf); err == nil || !strings.Contains(err.Error(), "placeholder") {
-		t.Errorf("verify against the placeholder: %v", err)
+	// A throwaway key is not among the built-in keys: the release script stops on this.
+	if _, _, err := call(t, "", "verify", mf, sf); err == nil {
+		t.Error("a manifest signed by a throwaway key verified against the built-in keys")
 	}
 	if err := os.WriteFile(mf, []byte(strings.Replace(manifest, "abc1234", "abc1235", 1)), 0o644); err != nil {
 		t.Fatal(err)
