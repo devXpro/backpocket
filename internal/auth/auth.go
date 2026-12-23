@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"homenet/internal/firewall"
+	"github.com/devXpro/backpocket/internal/firewall"
 )
 
 // ErrLocked means the stock login is locked after too many failures.

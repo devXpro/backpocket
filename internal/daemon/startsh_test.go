@@ -17,9 +17,9 @@ import (
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
-	"homenet/internal/fakerouter"
-	"homenet/internal/profiles"
-	"homenet/internal/tunnel"
+	"github.com/devXpro/backpocket/internal/fakerouter"
+	"github.com/devXpro/backpocket/internal/profiles"
+	"github.com/devXpro/backpocket/internal/tunnel"
 )
 
 // The boot script (deploy/start.sh) runs for real, under dash when the system

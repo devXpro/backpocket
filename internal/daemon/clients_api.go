@@ -7,8 +7,8 @@ import (
 	"net/http"
 	"time"
 
-	"homenet/internal/clients"
-	"homenet/internal/shaper"
+	"github.com/devXpro/backpocket/internal/clients"
+	"github.com/devXpro/backpocket/internal/shaper"
 )
 
 // The clients endpoints never take d.mu: counting and limits stay apart from

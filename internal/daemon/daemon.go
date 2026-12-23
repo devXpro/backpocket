@@ -14,14 +14,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"homenet/internal/atomicfile"
-	"homenet/internal/auth"
-	"homenet/internal/clients"
-	"homenet/internal/firewall"
-	"homenet/internal/profiles"
-	"homenet/internal/shaper"
-	"homenet/internal/tunnel"
-	"homenet/internal/wgconf"
+	"github.com/devXpro/backpocket/internal/atomicfile"
+	"github.com/devXpro/backpocket/internal/auth"
+	"github.com/devXpro/backpocket/internal/clients"
+	"github.com/devXpro/backpocket/internal/firewall"
+	"github.com/devXpro/backpocket/internal/profiles"
+	"github.com/devXpro/backpocket/internal/shaper"
+	"github.com/devXpro/backpocket/internal/tunnel"
+	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
 const sessionCookie = "homenet_session"

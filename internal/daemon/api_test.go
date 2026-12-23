@@ -28,10 +28,10 @@ import (
 	"github.com/makiuchi-d/gozxing/qrcode"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
-	"homenet/internal/auth"
-	"homenet/internal/fakerouter"
-	"homenet/internal/profiles"
-	"homenet/internal/tunnel"
+	"github.com/devXpro/backpocket/internal/auth"
+	"github.com/devXpro/backpocket/internal/fakerouter"
+	"github.com/devXpro/backpocket/internal/profiles"
+	"github.com/devXpro/backpocket/internal/tunnel"
 )
 
 const host = "192.168.0.1:9191"

@@ -1,4 +1,4 @@
-module homenet
+module github.com/devXpro/backpocket
 
 go 1.25.9
 

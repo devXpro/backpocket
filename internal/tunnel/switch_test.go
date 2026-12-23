@@ -11,8 +11,8 @@ import (
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
-	"homenet/internal/fakerouter"
-	"homenet/internal/wgconf"
+	"github.com/devXpro/backpocket/internal/fakerouter"
+	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
 func newProfile(t *testing.T, addr, dns, endpoint string, psk bool) *wgconf.Profile {

@@ -16,9 +16,9 @@ import (
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
-	"homenet/internal/auth"
-	"homenet/internal/profiles"
-	"homenet/internal/tunnel"
+	"github.com/devXpro/backpocket/internal/auth"
+	"github.com/devXpro/backpocket/internal/profiles"
+	"github.com/devXpro/backpocket/internal/tunnel"
 )
 
 // sys fakes the router: it records commands and tracks whether wg0 and the rules exist.

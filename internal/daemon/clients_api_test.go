@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
-	"homenet/internal/clients"
-	"homenet/internal/shaper"
+	"github.com/devXpro/backpocket/internal/clients"
+	"github.com/devXpro/backpocket/internal/shaper"
 )
 
 // stations answers the tracker's commands: one iPhone on wlan2, nothing else.

@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"homenet/internal/clients"
+	"github.com/devXpro/backpocket/internal/clients"
 )
 
 // router models what the shaper touches: qdiscs per device, a few uci values

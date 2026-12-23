@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
-	"homenet/internal/profiles"
-	"homenet/internal/qr"
-	"homenet/internal/wgconf"
+	"github.com/devXpro/backpocket/internal/profiles"
+	"github.com/devXpro/backpocket/internal/qr"
+	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
 // Profile is a stored profile as the API shows it. It never carries a key:

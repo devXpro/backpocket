@@ -24,7 +24,7 @@ import (
 	"sync"
 	"time"
 
-	"homenet/internal/atomicfile"
+	"github.com/devXpro/backpocket/internal/atomicfile"
 )
 
 // Runner runs a command and returns its combined output.

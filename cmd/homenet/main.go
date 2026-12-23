@@ -40,13 +40,13 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl"
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
-	"homenet/internal/auth"
-	"homenet/internal/clients"
-	"homenet/internal/daemon"
-	"homenet/internal/profiles"
-	"homenet/internal/shaper"
-	"homenet/internal/tunnel"
-	"homenet/internal/wgconf"
+	"github.com/devXpro/backpocket/internal/auth"
+	"github.com/devXpro/backpocket/internal/clients"
+	"github.com/devXpro/backpocket/internal/daemon"
+	"github.com/devXpro/backpocket/internal/profiles"
+	"github.com/devXpro/backpocket/internal/shaper"
+	"github.com/devXpro/backpocket/internal/tunnel"
+	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
 func main() {

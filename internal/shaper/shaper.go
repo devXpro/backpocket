@@ -27,8 +27,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"homenet/internal/atomicfile"
-	"homenet/internal/clients"
+	"github.com/devXpro/backpocket/internal/atomicfile"
+	"github.com/devXpro/backpocket/internal/clients"
 )
 
 // Limits per direction in kbit/s (0 = unlimited).

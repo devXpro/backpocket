@@ -9,7 +9,7 @@ import (
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
-	"homenet/internal/wgconf"
+	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
 // recorder answers checks as on a clean router and records every command.

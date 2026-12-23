@@ -26,8 +26,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"homenet/internal/atomicfile"
-	"homenet/internal/wgconf"
+	"github.com/devXpro/backpocket/internal/atomicfile"
+	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
 // Limits of the store.

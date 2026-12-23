@@ -12,7 +12,7 @@ import (
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
-	"homenet/internal/wgconf"
+	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
 var now = time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)

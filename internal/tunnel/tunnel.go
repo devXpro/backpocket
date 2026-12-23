@@ -24,8 +24,8 @@ import (
 
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
-	"homenet/internal/firewall"
-	"homenet/internal/wgconf"
+	"github.com/devXpro/backpocket/internal/firewall"
+	"github.com/devXpro/backpocket/internal/wgconf"
 )
 
 // Config holds the device-side settings; Default returns the U60 Pro values.
