@@ -173,6 +173,24 @@ func TestTickRebuildsMissingLink(t *testing.T) {
 	}
 }
 
+// Review 2, finding 1: Start says whether the apply worked, so the applied
+// marker is written only after one that did.
+func TestStartReportsAFailedApply(t *testing.T) {
+	d, _ := newDaemon(t)
+	if err := d.SetTunnel(true, ""); err != nil {
+		t.Fatal(err)
+	}
+	resolve := d.Resolve
+	d.Resolve = func(string) (*net.UDPAddr, error) { return nil, errors.New("no such host") }
+	if err := d.Start(); err == nil {
+		t.Error("an apply whose endpoint does not resolve must fail")
+	}
+	d.Resolve = resolve
+	if err := d.Start(); err != nil {
+		t.Errorf("a working apply: %v", err)
+	}
+}
+
 func TestSwitchOffTearsDown(t *testing.T) {
 	d, s := newDaemon(t)
 	_ = d.SetTunnel(true, "")

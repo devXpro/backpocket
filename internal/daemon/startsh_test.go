@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"golang.zx2c4.com/wireguard/wgctrl/wgtypes"
 
 	"github.com/devXpro/backpocket/internal/fakerouter"
+	"github.com/devXpro/backpocket/internal/firewall"
 	"github.com/devXpro/backpocket/internal/install"
 	"github.com/devXpro/backpocket/internal/profiles"
 	"github.com/devXpro/backpocket/internal/tunnel"
@@ -27,9 +29,10 @@ import (
 )
 
 // The boot script (deploy/start.sh) runs for real, under dash when the system
-// has it (the nearest to busybox ash), else sh. Its "ip" is this test binary
-// behind a symlink: with BACKPOCKET_FAKE_ROUTER set, it acts on a fake router
-// whose state lives in that JSON file.
+// has it (the nearest to busybox ash), else sh. Its "ip", "iptables" and
+// "ip6tables" are this test binary behind symlinks: with BACKPOCKET_FAKE_ROUTER
+// set, it acts on a fake router whose state lives in that JSON file. So does
+// "backpocket-down", which a fake build runs for "backpocket down".
 func TestMain(m *testing.M) {
 	if state := os.Getenv("BACKPOCKET_FAKE_ROUTER"); state != "" {
 		os.Exit(fakeCommand(state, filepath.Base(os.Args[0]), os.Args[1:]))
@@ -45,7 +48,15 @@ func fakeCommand(statePath, name string, args []string) int {
 			return 2
 		}
 	}
-	out, err := r.Run(name, args...)
+	var (
+		out string
+		err error
+	)
+	if name == "backpocket-down" { // the fake build's "backpocket down"
+		tunnel.Down(r, tunnel.Default())
+	} else {
+		out, err = r.Run(name, args...)
+	}
 	b, merr := json.Marshal(r)
 	if merr != nil || os.WriteFile(statePath, b, 0o600) != nil {
 		fmt.Fprintln(os.Stderr, "fake router: cannot save state")
@@ -66,12 +77,17 @@ func fakeCommand(statePath, name string, args []string) int {
 type boot struct {
 	t      *testing.T
 	dir    string // BACKPOCKET_DIR
+	bin    string // the fake commands on PATH
 	state  string // the fake router's state file
 	uptime string // BACKPOCKET_UPTIME: the launcher's clock, in seconds
 	trace  string // one line per daemon start and per sleep
-	marks  string // the folder of the /tmp markers (applied, healthy), emptied at every boot
+	marks  string // BACKPOCKET_MARKS, the folder of the daemon's markers (applied, healthy): new at every boot
 	env    []string
 }
+
+// fakeDown is the first line of every fake build: "backpocket down" takes
+// the tunnel down on the fake router.
+const fakeDown = "[ \"$1\" = down ] && exec backpocket-down\n"
 
 func newBoot(t *testing.T, stateJSON string) *boot {
 	t.Helper()
@@ -80,17 +96,19 @@ func newBoot(t *testing.T, stateJSON string) *boot {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Symlink(exe, filepath.Join(bin, "ip")); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"ip", "iptables", "ip6tables", "backpocket-down"} {
+		if err := os.Symlink(exe, filepath.Join(bin, name)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	b := &boot{t: t, dir: dir, state: filepath.Join(tmp, "router.json"), uptime: filepath.Join(tmp, "uptime"), trace: filepath.Join(tmp, "trace"),
-		marks: t.TempDir()}
+	b := &boot{t: t, dir: dir, bin: bin, state: filepath.Join(tmp, "router.json"), uptime: filepath.Join(tmp, "uptime"),
+		trace: filepath.Join(tmp, "trace"), marks: filepath.Join(tmp, "marks")}
 	files := map[string]string{
 		b.uptime:                     "1000.00 1800.00\n",
 		filepath.Join(tmp, "booted"): "1\n",
 		filepath.Join(bin, "sleep"):  "#!/bin/sh\necho \"sleep:$1\" >>\"$TRACE\"\n" + advance("$1"),
-		filepath.Join(dir, "backpocket"): "#!/bin/sh\n" + // one healthy "serve", then the launcher stops
-			"touch \"$BACKPOCKET_APPLIED\" \"$BACKPOCKET_HEALTHY\"\n" +
+		filepath.Join(dir, "backpocket"): "#!/bin/sh\n" + fakeDown + // one healthy "serve", then the launcher stops
+			"touch \"$BACKPOCKET_MARKS/applied\" \"$BACKPOCKET_MARKS/healthy\"\n" +
 			"echo serve >>\"$TRACE\"\necho \"$*\" >\"$TRACE.args\"\nrm -f \"$BACKPOCKET_DIR/failed-boots\"\ntouch \"$BACKPOCKET_DIR/DISABLE\"\n",
 	}
 	for path, body := range files {
@@ -105,7 +123,7 @@ func newBoot(t *testing.T, stateJSON string) *boot {
 	}
 	b.env = []string{"PATH=" + bin + ":/usr/bin:/bin", "BACKPOCKET_DIR=" + dir, "BACKPOCKET_FAKE_ROUTER=" + b.state,
 		"BACKPOCKET_UPTIME=" + b.uptime, "BACKPOCKET_BOOT_DONE=" + filepath.Join(tmp, "booted"), "TRACE=" + b.trace,
-		"BACKPOCKET_APPLIED=" + filepath.Join(b.marks, "applied"), "BACKPOCKET_HEALTHY=" + filepath.Join(b.marks, "healthy")}
+		"BACKPOCKET_MARKS=" + b.marks}
 	return b
 }
 
@@ -120,7 +138,7 @@ func advance(secs string) string {
 func (b *boot) build(name, label string, secs, code int, then string) {
 	b.t.Helper()
 	count := filepath.Join(filepath.Dir(b.trace), label+".count")
-	body := "#!/bin/sh\necho " + label + " >>\"$TRACE\"\n" +
+	body := "#!/bin/sh\n" + fakeDown + "echo " + label + " >>\"$TRACE\"\n" +
 		"n=$(( $(cat \"" + count + "\" 2>/dev/null || echo 0) + 1 ))\necho $n >\"" + count + "\"\n" +
 		advance(strconv.Itoa(secs)) + then + "\nexit " + strconv.Itoa(code) + "\n"
 	if err := os.WriteFile(filepath.Join(b.dir, name), []byte(body), 0o755); err != nil {
@@ -128,13 +146,17 @@ func (b *boot) build(name, label string, secs, code int, then string) {
 	}
 }
 
-// start is a boot: /tmp's markers are gone, and the launcher runs once, as
-// rc.local starts it, until it ends or a fake build cuts the power (kills
-// it). It returns what the launcher left in its log.
+// start is a boot: /tmp's markers are gone (their folder is there, as the
+// daemon makes it), and the launcher runs once, as rc.local starts it, until
+// it ends or a fake build cuts the power (kills it). It returns what the
+// launcher left in its log.
 func (b *boot) start() string {
 	b.t.Helper()
-	for _, m := range []string{"applied", "healthy"} {
-		_ = os.Remove(filepath.Join(b.marks, m))
+	if err := os.RemoveAll(b.marks); err != nil {
+		b.t.Fatal(err)
+	}
+	if err := os.Mkdir(b.marks, 0o700); err != nil {
+		b.t.Fatal(err)
 	}
 	shell := "sh"
 	if p, err := exec.LookPath("dash"); err == nil {
@@ -204,6 +226,19 @@ func (b *boot) router() *fakerouter.Router {
 		b.t.Fatalf("router state: %v", err)
 	}
 	return r
+}
+
+// setRouter makes r the fake router's state, its calls forgotten.
+func (b *boot) setRouter(r *fakerouter.Router) {
+	b.t.Helper()
+	r.Calls = nil
+	data, err := json.Marshal(r)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	if err := os.WriteFile(b.state, data, 0o600); err != nil {
+		b.t.Fatal(err)
+	}
 }
 
 func TestBootScriptArmsBothKillSwitchesAndTheDaemonAdoptsThem(t *testing.T) {
@@ -276,7 +311,7 @@ func TestLauncherBacksOff(t *testing.T) {
 	b := newBoot(t, "")
 	// Five failures of 30 s each (never 5 within 2 minutes, and healthy once, so no give-up), one run of 700 s,
 	// then the uninstall's STOP.
-	b.build("backpocket", "b", 30, 1, "touch \"$BACKPOCKET_HEALTHY\"\n[ $n -eq 6 ] && { "+advance("670")+"exit 0; }\n[ $n -ge 7 ] && { touch \"$BACKPOCKET_DIR/STOP\"; exit 0; }")
+	b.build("backpocket", "b", 30, 1, "touch \"$BACKPOCKET_MARKS/healthy\"\n[ $n -eq 6 ] && { "+advance("670")+"exit 0; }\n[ $n -ge 7 ] && { touch \"$BACKPOCKET_DIR/STOP\"; exit 0; }")
 	log := b.start()
 	want := []string{"b", "sleep:5", "b", "sleep:10", "b", "sleep:20", "b", "sleep:40", "b", "sleep:60", "b", "sleep:5", "b"}
 	if got := b.lines(); !slices.Equal(got, want) {
@@ -292,7 +327,7 @@ func TestLauncherCrashGuardStopsUntilTheNextBoot(t *testing.T) {
 		b := newBoot(t, "")
 		then := ""
 		if healthyFirst { // the first start got healthy, then it crashed: the boot does not count as failed
-			then = "[ $n -eq 1 ] && { touch \"$BACKPOCKET_HEALTHY\"; rm -f \"$BACKPOCKET_DIR/failed-boots\"; }"
+			then = "[ $n -eq 1 ] && { touch \"$BACKPOCKET_MARKS/healthy\"; rm -f \"$BACKPOCKET_DIR/failed-boots\"; }"
 		}
 		b.build("backpocket", "b", 1, 2, then)
 		log := b.start()
@@ -342,7 +377,7 @@ func TestLauncherKeepsAnUpdateThatWasConfirmed(t *testing.T) {
 	b.build("backpocket.prev", "old", 1, 0, "")
 	// The new build runs healthy until its update is confirmed (pending-update goes), then crashes: no rollback,
 	// the crash guard stops it.
-	b.build("backpocket", "new", 1, 1, "[ $n -eq 1 ] && { touch \"$BACKPOCKET_HEALTHY\"; rm -f \"$BACKPOCKET_DIR/pending-update\"; }")
+	b.build("backpocket", "new", 1, 1, "[ $n -eq 1 ] && { touch \"$BACKPOCKET_MARKS/healthy\"; rm -f \"$BACKPOCKET_DIR/pending-update\"; }")
 	b.start()
 	if got := b.lines(); slices.Contains(got, "old") || len(got) != 9 {
 		t.Errorf("starts %q", got)
@@ -358,7 +393,7 @@ func TestLauncherRollsBackAnUpdateHealthyButNotConfirmed(t *testing.T) {
 	b := newBoot(t, "")
 	b.put("pending-update", "from=1.0.0 to=1.0.1\n")
 	b.build("backpocket.prev", "old", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
-	b.build("backpocket", "new", 1, 1, "touch \"$BACKPOCKET_HEALTHY\"")
+	b.build("backpocket", "new", 1, 1, "touch \"$BACKPOCKET_MARKS/healthy\"")
 	log := b.start()
 	if got := b.lines(); len(got) != 11 || got[len(got)-1] != "old" {
 		t.Errorf("starts %q\n%s", got, log)
@@ -401,7 +436,7 @@ func TestBootGuardRollsBackAPendingUpdate(t *testing.T) {
 	b.put("pending-update", "from=1.0.0 to=1.0.1\n")
 	b.put("pending-fails", "2\n")
 	b.build("backpocket", "new", 1, 1, "")
-	b.build("backpocket.prev", "old", 1, 0, "touch \"$BACKPOCKET_APPLIED\"; touch \"$BACKPOCKET_DIR/STOP\"")
+	b.build("backpocket.prev", "old", 1, 0, "touch \"$BACKPOCKET_MARKS/applied\"; touch \"$BACKPOCKET_DIR/STOP\"")
 	log := b.start()
 	if got := b.lines(); !slices.Equal(got, []string{"old"}) {
 		t.Errorf("starts %q\n%s", got, log)
@@ -452,38 +487,107 @@ func TestLauncherCountsOnlyBootsInWhichTheDaemonFailed(t *testing.T) {
 	}
 }
 
-// Review finding 4c: a launcher that gives up removes the kill switch it
-// armed early, unless the daemon applied the tunnel in this boot.
-func TestGivingUpReleasesTheEarlyKillSwitch(t *testing.T) {
+// Review findings 4c and, in the second pass, 1: a launcher that gives up
+// leaves a working stock LAN, DNS included, whatever the daemon left half
+// done; only a tunnel that steers LAN traffic (rule 90) stays, as the owner
+// chose. The applied marker no longer decides: a later start may have held
+// the LAN again.
+func TestGivingUpLeavesAStockLAN(t *testing.T) {
+	cfg := tunnel.Default()
+	// held is a router whose daemon died in a switch: the kill switch and the
+	// whole firewall of the last profile are there, the steering rule is not
+	// (unless steering).
+	held := func(steering bool) *fakerouter.Router {
+		r := fakerouter.New()
+		if _, err := firewall.Ensure(r, firewall.Plan(firewall.Config{LAN: cfg.LAN, WG: cfg.Iface, DNS: netip.MustParseAddr("10.5.5.1")})); err != nil {
+			t.Fatal(err)
+		}
+		if err := tunnel.Hold(r, cfg); err != nil {
+			t.Fatal(err)
+		}
+		r.Link = true
+		if steering {
+			if _, err := r.Run("ip", "rule", "add", "iif", cfg.LAN, "lookup", "100", "pref", "90"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return r
+	}
+	// What holds LAN traffic or its DNS: the jumps into these chains.
+	guards := [][4]string{{"iptables", "filter", "INPUT", "HOMENET_IN"}, {"iptables", "nat", "PREROUTING", "HOMENET_PRE"},
+		{"ip6tables", "filter", "INPUT", "HOMENET6_IN"}, {"ip6tables", "filter", "FORWARD", "HOMENET6_FWD"}}
+	applied := "touch \"$BACKPOCKET_MARKS/applied\""
 	for _, c := range []struct {
 		name     string
+		router   *fakerouter.Router // the router before the launcher; nil: as it boots
 		secs     int
 		then     string
 		noBinary bool
-		released bool
+		downFail bool   // "backpocket down" fails
+		how      string // the log's word on how the tunnel went; "" when it stays
 	}{
-		{name: "fast crashes, never applied", secs: 1, released: true},
-		{name: "slow crashes, never healthy", secs: 100, released: true},
-		{name: "no binary", noBinary: true, released: true},
-		{name: "the daemon applied the tunnel", secs: 1, then: "touch \"$BACKPOCKET_APPLIED\""},
+		{name: "armed early, fast crashes", secs: 1, how: "with backpocket down"},
+		{name: "armed early, slow crashes", secs: 100, how: "with backpocket down"},
+		{name: "no binary", noBinary: true, how: "by hand"},
+		{name: "died in a switch", router: held(false), secs: 1, then: applied, how: "with backpocket down"},
+		{name: "died in a switch, down fails", router: held(false), secs: 1, then: applied, downFail: true, how: "by hand, backpocket down failed"},
+		{name: "the tunnel steers", router: held(true), secs: 1, then: applied},
 	} {
 		b := newBoot(t, `{"enabled":true,"profile":"abcdefgh"}`)
+		if c.router != nil {
+			b.setRouter(c.router)
+		}
 		b.build("backpocket", "b", c.secs, 1, c.then)
 		if c.noBinary {
 			if err := os.Remove(filepath.Join(b.dir, "backpocket")); err != nil {
 				t.Fatal(err)
 			}
 		}
+		if c.downFail {
+			down := filepath.Join(b.bin, "backpocket-down")
+			if err := os.Remove(down); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(down, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
 		log := b.start()
 		r := b.router()
-		if held := r.KillSwitch() || r.KillSwitch6(); held == c.released {
-			t.Errorf("%s: kill switch v4 %v v6 %v\n%s", c.name, r.KillSwitch(), r.KillSwitch6(), log)
-		}
-		if c.released && !strings.Contains(log, "kill switch armed early is removed") {
-			t.Errorf("%s: the log must say why:\n%s", c.name, log)
-		}
 		if !c.noBinary && b.file("stopped") == "<none>" {
 			t.Errorf("%s: the launcher did not give up", c.name)
+		}
+		if c.how == "" {
+			if !r.Steering() || !r.KillSwitch() || !r.KillSwitch6() || !r.Link || !strings.Contains(log, "it stays, as the owner chose") {
+				t.Errorf("%s: the tunnel must stay: steering %v kill %v/%v link %v\n%s", c.name, r.Steering(), r.KillSwitch(), r.KillSwitch6(), r.Link, log)
+			}
+			for _, g := range guards {
+				if !r.Hooked(g[0], g[1], g[2], g[3]) {
+					t.Errorf("%s: %s gone", c.name, g[3])
+				}
+			}
+			continue
+		}
+		if len(r.Rules[90]) > 0 || r.KillSwitch() || r.KillSwitch6() {
+			t.Errorf("%s: rules left %v / %v", c.name, r.Rules, r.Rules6)
+		}
+		for _, g := range guards {
+			if slices.Contains(r.Chains[g[0]+"/"+g[1]+"/"+g[2]], "-A "+g[2]+" -j "+g[3]) {
+				t.Errorf("%s: %s %s still jumps to %s: LAN traffic or DNS stays held", c.name, g[0], g[2], g[3])
+			}
+		}
+		if c.how == "with backpocket down" {
+			for key := range r.Chains {
+				if strings.Contains(key, "HOMENET") {
+					t.Errorf("%s: chain left: %s", c.name, key)
+				}
+			}
+			if r.Link {
+				t.Errorf("%s: wg0 left", c.name)
+			}
+		}
+		if !strings.Contains(log, "the tunnel was taken down "+c.how+":") {
+			t.Errorf("%s: the log must say how:\n%s", c.name, log)
 		}
 	}
 	// With the tunnel off nothing was armed, and giving up touches nothing.
@@ -492,6 +596,61 @@ func TestGivingUpReleasesTheEarlyKillSwitch(t *testing.T) {
 	b.start()
 	if _, err := os.Stat(b.state); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the tunnel was off, yet the launcher ran ip: %q", b.router().Calls)
+	}
+}
+
+// Review 2, finding 3: a rollback that fails (here the previous build cannot
+// be moved back) is a reason to give up, not to restart the new build forever.
+func TestLauncherGivesUpWhenTheRollbackFails(t *testing.T) {
+	b := newBoot(t, `{"enabled":true,"profile":"abcdefgh"}`)
+	b.put("pending-update", "from=1.0.0 to=1.0.1\n")
+	if err := os.Mkdir(filepath.Join(b.dir, "backpocket.prev"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	b.build("backpocket", "new", 100, 1, "") // too far apart for the crash guard's 2 minutes
+	log := b.start()
+	want := []string{"new", "sleep:5", "new", "sleep:10", "new", "sleep:20", "new", "sleep:40", "new"}
+	if got := b.lines(); !slices.Equal(got, want) {
+		t.Errorf("starts %q, want %q\n%s", got, want, log)
+	}
+	if b.file("stopped") == "<none>" || b.file("rolled-back") != "<none>" || !strings.Contains(log, "the previous build cannot be put back") {
+		t.Errorf("stopped %q, rolled-back %q\n%s", b.file("stopped"), b.file("rolled-back"), log)
+	}
+	if r := b.router(); r.KillSwitch() || r.KillSwitch6() {
+		t.Error("giving up must release the LAN")
+	}
+}
+
+// Review 2, finding 6: only the daemon's own markers count. A healthy marker
+// that is a symlink, or sits in a folder that is a symlink, is not trusted:
+// the boot counts as failed and the crash guard stops a build that never got
+// healthy.
+func TestLauncherTrustsOnlyItsOwnMarkers(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		healthy string // shell: how the fake build leaves its healthy marker
+		trusted bool
+	}{
+		{"a file in the folder", `touch "$BACKPOCKET_MARKS/healthy"`, true},
+		{"a symlink", `touch "$TRACE.x"; ln -sf "$TRACE.x" "$BACKPOCKET_MARKS/healthy"`, false},
+		{"in a symlinked folder", `mkdir -p "$TRACE.d"; touch "$TRACE.d/healthy"; rm -rf "$BACKPOCKET_MARKS"; ln -s "$TRACE.d" "$BACKPOCKET_MARKS"`, false},
+	} {
+		b := newBoot(t, "")
+		// Failures too far apart for the crash guard's 2 minutes; the sixth start ends the boot.
+		b.build("backpocket", "b", 100, 1, c.healthy+"\n[ $n -ge 6 ] && { touch \"$BACKPOCKET_DIR/STOP\"; exit 0; }")
+		log := b.start()
+		starts := 0
+		for _, l := range b.lines() {
+			if l == "b" {
+				starts++
+			}
+		}
+		if c.trusted && (starts != 6 || b.file("stopped") != "<none>" || b.file("failed-boots") != "<none>") {
+			t.Errorf("%s: starts %d, stopped %q, failed-boots %q\n%s", c.name, starts, b.file("stopped"), b.file("failed-boots"), log)
+		}
+		if !c.trusted && (starts != 5 || b.file("stopped") == "<none>" || b.file("failed-boots") != "1") {
+			t.Errorf("%s: trusted a fake marker: starts %d, stopped %q, failed-boots %q\n%s", c.name, starts, b.file("stopped"), b.file("failed-boots"), log)
+		}
 	}
 }
 

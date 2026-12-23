@@ -124,4 +124,4 @@ Setup.
   beta router then sees the latest stable release until its next check.
 - Routers run builds of several versions with whatever launcher Setup last placed: keep the launcher's protocol
   (`internal/layout`: `pending-update`, `pending-fails`, `rolled-back`, `stopped`, `failed-boots`, `STOP`, `DISABLE`
-  and the `/tmp` markers `backpocket-applied` and `backpocket-healthy`) compatible between releases.
+  and the markers `applied` and `healthy` in `/tmp/backpocket`) compatible between releases.

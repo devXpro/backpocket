@@ -264,15 +264,16 @@ func (d *Daemon) activeProfile() (*wgconf.Profile, error) {
 // Run applies the saved state in full once (as after a boot), then repairs
 // every interval until stop is closed.
 func (d *Daemon) Run(interval time.Duration, stop <-chan struct{}) {
-	d.Start()
+	_ = d.Start()
 	d.Watch(interval, stop)
 }
 
-// Start applies the saved state in full, as after a boot.
-func (d *Daemon) Start() {
+// Start applies the saved state in full, as after a boot. The error says why
+// the apply failed (LAN traffic is then held, and the watchdog retries).
+func (d *Daemon) Start() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	_ = d.applyLocked(true)
+	return d.applyLocked(true)
 }
 
 // Watch repairs every interval until stop is closed.

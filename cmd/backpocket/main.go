@@ -206,11 +206,14 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 
 	stop := make(chan struct{})
 	applied, watched, counted, shaped := make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})
-	// The saved state first, whatever the page does: from here on the kill switch the launcher armed
-	// early is this daemon's, and the marker tells the launcher so for the rest of the boot.
+	// The saved state first, whatever the page does. The applied marker says it worked (diagnostics; the
+	// launcher decides from the live rules when it gives up).
 	go func() {
-		d.Start()
-		_ = os.WriteFile(layout.AppliedMarker, []byte(version+"\n"), 0o644)
+		if err := d.Start(); err == nil {
+			if err := writeMarker(layout.MarkerDir, layout.AppliedMarker, version+"\n"); err != nil {
+				logger.Printf("marker: %v", err)
+			}
+		}
 		close(applied)
 		d.Watch(interval, stop)
 		close(watched)
@@ -269,7 +272,9 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 			deadline.Stop()
 			hang.Stop()
 			_ = os.Remove(filepath.Join(dir, layout.FailedBoots)) // this boot no longer counts as failed
-			_ = os.WriteFile(layout.HealthyMarker, []byte(version+"\n"), 0o644)
+			if err := writeMarker(layout.MarkerDir, layout.HealthyMarker, version+"\n"); err != nil {
+				logger.Printf("marker: %v", err)
+			}
 			updater.Started() // takes in the launcher's notes
 			confirm = time.AfterFunc(update.ConfirmAfter, updater.Confirm)
 			logger.Printf("healthy: %s serves its page and its start-up is done", version)

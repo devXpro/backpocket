@@ -32,7 +32,10 @@ const (
 )
 
 // Markers the daemon leaves for the launcher in /tmp, so they last one boot.
+// They live in MarkerDir, mode 0700 and owned by root; the launcher trusts a
+// marker only when both the folder and the file are its owner's.
 const (
-	AppliedMarker = "/tmp/backpocket-applied" // the daemon applied the saved state (the tunnel) in this boot
-	HealthyMarker = "/tmp/backpocket-healthy" // the daemon got healthy in this boot
+	MarkerDir     = "/tmp/backpocket"
+	AppliedMarker = "applied" // the daemon applied the saved state successfully in this boot
+	HealthyMarker = "healthy" // the daemon got healthy in this boot
 )

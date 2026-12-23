@@ -47,9 +47,11 @@ Setup cannot reach the router at all, so Setup offers to turn the router's autom
   boot; and after three boots in a row in which it ran and never got healthy, a pending update is rolled back, or,
   with nothing to roll back to, Backpocket turns itself off until Setup's Repair or a reinstall.
 - With the VPN on, the kill switch holds the devices' traffic while the tunnel is down and Backpocket runs: that is
-  its job. At boot it is armed before Backpocket starts. If Backpocket then fails before it ever applies the tunnel
-  and gives up, it removes that early kill switch, so the router works the stock way, without the VPN, instead of
-  holding the devices' traffic with nothing left to release it.
+  its job. At boot it is armed before Backpocket starts. If Backpocket then keeps failing and gives up while the
+  tunnel does not carry the devices' traffic, it takes the whole tunnel down, the kill switch and the DNS and IPv6
+  guards included, so the router works the stock way, DNS too, without the VPN, instead of holding the devices'
+  traffic with nothing left to release it. A tunnel that carries their traffic stays: WireGuard runs without
+  Backpocket.
 - Updates are signed with an ed25519 key; the router checks the signature, every file's size and sha256 and the new
   build's self-test before it swaps anything, and keeps the previous build.
 - The page and the API check the admin password with the router's own login (and its lockout) and never store it.

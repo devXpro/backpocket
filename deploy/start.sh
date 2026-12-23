@@ -8,8 +8,9 @@
 #
 # - DISABLE or STOP in the folder: do nothing. DISABLE is the off switch (the owner's, or the boot guard's with its
 #   reason inside); STOP is written by uninstall. "backpocket hook install" (Install, Repair) clears both.
-# - The daemon leaves two markers in /tmp for this boot: backpocket-applied once it applied the saved state (the
-#   tunnel), backpocket-healthy once it serves its page and finished its start-up.
+# - The daemon leaves markers for this boot in /tmp/backpocket, a folder of mode 0700 that it owns: applied once it
+#   applied the saved state, healthy once it serves its page and finished its start-up. A marker counts only when the
+#   folder and the file belong to the launcher's own user (root) and neither is a symlink.
 # - A boot counts as failed (failed-boots) when the daemon ran and exited with an error without ever getting healthy
 #   in it; a healthy start clears the count. A power cut never counts.
 # - Boot guard: at 3 failed boots in a row, a pending update is rolled back to its .prev build and the launcher goes
@@ -19,16 +20,14 @@
 #   run of 10 minutes or more starts again from 5 s.
 # - An update the updater swapped in (pending-update, until the new build has run healthy for 5 minutes) gets 5 failed
 #   starts, counted across boots in pending-fails; then it is rolled back to the .prev build (rolled-back says why)
-#   and the launcher goes on.
+#   and the launcher goes on. A rollback that fails is a reason to give up.
 # - Crash guard: 5 failed exits within 2 minutes, or 5 in this boot without the daemon ever getting healthy, and the
-#   launcher gives up until the next boot (stopped says why). Giving up also removes the kill switch armed early,
-#   unless the daemon applied the tunnel in this boot: a broken Backpocket must not hold the LAN with nothing left
-#   to release it.
+#   launcher gives up until the next boot (stopped says why). Giving up takes the tunnel down unless it steers LAN
+#   traffic: a dead Backpocket leaves a working stock router, DNS included.
 DIR=${BACKPOCKET_DIR:-/data/backpocket} # the overrides are for tests
 UPTIME=${BACKPOCKET_UPTIME:-/proc/uptime}
 BOOT_DONE=${BACKPOCKET_BOOT_DONE:-/tmp/zte_boot_done}
-APPLIED=${BACKPOCKET_APPLIED:-/tmp/backpocket-applied}
-HEALTHY=${BACKPOCKET_HEALTHY:-/tmp/backpocket-healthy}
+MARKS=${BACKPOCKET_MARKS:-/tmp/backpocket}
 BIN=$DIR/backpocket
 LOG=$DIR/serve.log
 
@@ -42,36 +41,69 @@ count() { # a counter file's number, 0 when it is missing or garbled
 	case "$c" in '' | *[!0-9]*) c=0 ;; esac
 	echo "$c"
 }
-
-# rollback NOTE: put the previous build back, when an update is pending and its .prev is there.
-rollback() {
-	[ -e "$DIR/pending-update" ] && [ -e "$BIN.prev" ] || return 1
-	update=$(cat "$DIR/pending-update")
-	mv -f "$BIN.prev" "$BIN" || return 1
-	echo "$update at=$(date +%s) $1" >"$DIR/rolled-back"
-	rm -f "$DIR/pending-update" "$DIR/pending-fails" "$DIR/failed-boots" "$HEALTHY"
-	log "the update ($update) did not start ($1): rolled back to the previous build"
+# marked NAME: the daemon left the marker NAME in this boot. Nobody else can fake one: the folder and the file must
+# be this user's, and neither a symlink.
+marked() {
+	# shellcheck disable=SC3067 # test -O: busybox ash and dash have it
+	[ ! -h "$MARKS" ] && [ -d "$MARKS" ] && [ -O "$MARKS" ] && [ ! -h "$MARKS/$1" ] && [ -f "$MARKS/$1" ] && [ -O "$MARKS/$1" ]
+}
+# limited SECS CMD...: CMD, ended after SECS where the system has a timeout (busybox has one, often not linked).
+limited() {
+	if command -v timeout >/dev/null 2>&1; then
+		timeout "$@"
+	elif busybox timeout 1 true >/dev/null 2>&1; then
+		busybox timeout "$@"
+	else
+		shift
+		"$@"
+	fi
+}
+# drain CMD...: a delete, repeated until it fails (at most 8 times).
+drain() {
+	n=0
+	while [ "$n" -lt 8 ] && "$@" >/dev/null 2>&1; do
+		n=$((n + 1))
+	done
 }
 
-# release: the launcher gives up. The kill switch it armed early would hold the LAN with nothing left to release it,
-# so it goes, unless the daemon applied the tunnel in this boot (then the rules are the daemon's, as the owner chose).
+# rollback NOTE: put the previous build back when an update is pending and its .prev is there. Fails when there is
+# nothing to roll back to or the build cannot be moved back.
+rollback() {
+	[ -e "$DIR/pending-update" ] && [ -e "$BIN.prev" ] || return 1
+	rb_what=$(cat "$DIR/pending-update")
+	if ! mv -f "$BIN.prev" "$BIN"; then
+		log "the update ($rb_what) did not start ($1), and the previous build cannot be put back"
+		return 1
+	fi
+	echo "$rb_what at=$(date +%s) $1" >"$DIR/rolled-back"
+	rm -f "$DIR/pending-update" "$DIR/pending-fails" "$DIR/failed-boots"
+	marked healthy && rm -f "$MARKS/healthy" # the previous build has to get healthy on its own
+	log "the update ($rb_what) did not start ($1): rolled back to the previous build"
+}
+
+# release: the launcher gives up, and a dead Backpocket must leave a working stock router, DNS included. With the
+# tunnel off, now and at boot, the daemon left nothing of it. While the tunnel steers LAN traffic (rule 90) it stays,
+# as the owner chose: wg0 runs without the daemon. Otherwise all of it goes, "backpocket down" (rules 90 and 91, table
+# 100, the HOMENET chains, wg0), and what holds the LAN goes by hand as well, in case that failed: the kill switch
+# rules and the jumps into the guard chains (LAN DNS to the router, the DNS redirect, IPv6).
 release() {
-	[ "$armed" = 1 ] || return 0
-	if [ -e "$APPLIED" ]; then
-		log "the daemon applied the tunnel in this boot: its kill switch stays"
+	[ "$armed" = 1 ] || grep -q '"enabled": *true' "$DIR/state.json" 2>/dev/null || return 0
+	if ip rule show | grep -q '^90:'; then
+		log "the tunnel steers LAN traffic: it stays, as the owner chose"
 		return 0
 	fi
-	i=0
-	while [ "$i" -lt 8 ] && ip rule show | grep -q '^91:'; do
-		ip rule del pref 91
-		i=$((i + 1))
-	done
-	i=0
-	while [ "$i" -lt 8 ] && ip -6 rule show | grep -q '^91:'; do
-		ip -6 rule del pref 91
-		i=$((i + 1))
-	done
-	log "the daemon never applied the tunnel in this boot: the kill switch armed early is removed, LAN traffic goes the stock way"
+	how="by hand"
+	if [ -x "$BIN" ]; then
+		how="by hand, backpocket down failed"
+		limited 20 "$BIN" down >>"$LOG" 2>&1 && how="with backpocket down"
+	fi
+	drain ip rule del pref 91
+	drain ip -6 rule del pref 91
+	drain iptables -w 2 -t filter -D INPUT -j HOMENET_IN
+	drain iptables -w 2 -t nat -D PREROUTING -j HOMENET_PRE
+	drain ip6tables -w 2 -t filter -D INPUT -j HOMENET6_IN
+	drain ip6tables -w 2 -t filter -D FORWARD -j HOMENET6_FWD
+	log "the tunnel was taken down $how: LAN traffic goes the stock way, DNS included"
 }
 
 if [ -f "$LOG" ] && [ "$(wc -c <"$LOG")" -gt 524288 ]; then
@@ -137,21 +169,24 @@ while :; do
 		[ $# -gt 5 ] && shift $(($# - 5))
 		fails="$*"
 		failed=$((failed + 1))
-		if [ ! -e "$HEALTHY" ] && [ "$counted" = 0 ]; then
+		if [ "$counted" = 0 ] && ! marked healthy; then
 			echo $(($(count failed-boots) + 1)) >"$DIR/failed-boots" # it ran and never got healthy: this boot failed
 			counted=1
 		fi
-		update=0
+		tried=0 # a pending update still had tries left, or was just rolled back: no crash guard
+		stuck=0 # its rollback failed: give up
 		if [ -e "$DIR/pending-update" ] && [ -e "$BIN.prev" ]; then
 			tries=$(($(count pending-fails) + 1))
 			echo "$tries" >"$DIR/pending-fails"
 			if [ "$tries" -lt 5 ]; then
-				update=1 # an update gets its 5 tries, also across reboots
+				tried=1 # an update gets its 5 tries, also across reboots
 			elif rollback "code=$code"; then
-				update=1 fails="" failed=0 counted=0 delay=5
+				tried=1 fails="" failed=0 counted=0 delay=5
+			else
+				stuck=1
 			fi
 		fi
-		if [ "$update" = 0 ] && { { [ $# -eq 5 ] && [ $((end - $1)) -le 120 ]; } || { [ "$failed" -ge 5 ] && [ ! -e "$HEALTHY" ]; }; }; then
+		if [ "$stuck" = 1 ] || { [ "$tried" = 0 ] && { { [ $# -eq 5 ] && [ $((end - $1)) -le 120 ]; } || { [ "$failed" -ge 5 ] && ! marked healthy; }; }; }; then
 			echo "at=$(date +%s) code=$code" >"$DIR/stopped"
 			log "crash guard: backpocket keeps failing (last exit $code); no restarts until the next boot"
 			release

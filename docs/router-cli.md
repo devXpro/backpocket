@@ -217,7 +217,7 @@ step 1, with these error codes when step 1 fails.
 | `DISABLE` | no start at boot. The owner's off switch; the boot guard writes its reason into it. `hook install` clears it |
 | `STOP` | the launcher ends; written by uninstall |
 | `CLIENTS_OFF`, `SHAPER_DRY_RUN` | the owner's switches for the Devices part |
-| `failed-boots`, `pending-update`, `pending-fails`, `rolled-back`, `stopped` | the launcher's guards (see `deploy/start.sh`). The daemon also leaves `/tmp/backpocket-applied` and `/tmp/backpocket-healthy` for the boot |
+| `failed-boots`, `pending-update`, `pending-fails`, `rolled-back`, `stopped` | the launcher's guards (see `deploy/start.sh`). The daemon also leaves the markers `applied` and `healthy` for the boot in `/tmp/backpocket` (mode `0700`, root's: the launcher trusts no other) |
 | `rc.local.bak` | `/etc/rc.local` as it was before the last hook change |
 
 ## Install, repair and remove, in order
