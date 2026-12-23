@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,7 @@ type fake struct {
 	stations map[string]string // iface -> iw station dump output; absent = no such device
 	offset   string
 	clear    string
+	ubusDown bool // date and the clear day read fail
 	calls    []string
 }
 
@@ -33,6 +35,8 @@ func (f *fake) Run(name string, args ...string) (string, error) {
 	case call == "uci -q show wireless":
 		return "wireless.main_2g=wifi-iface\nwireless.main_2g.ifname='wlan0'\nwireless.main_5g.ifname='wlan2'\n" +
 			"wireless.guest_2g.ifname='wlan1'\nwireless.guest_5g.ifname='wlan3'\nwireless.wifi0=wifi-device", nil
+	case name == "date" && f.ubusDown, strings.Contains(call, "get_wwandst_clearday") && f.ubusDown:
+		return "", errors.New("timeout")
 	case name == "date":
 		return f.offset, nil
 	case strings.Contains(call, "get_wwandst_clearday"):
@@ -72,15 +76,20 @@ func newEnv(t *testing.T, start time.Time) *env {
 	e := &env{t: t, f: &fake{stations: map[string]string{"wlan0": "", "wlan2": ""}, offset: "+0100",
 		clear: `{"enable":"1","clearday":"1"}`}, now: start}
 	dir := t.TempDir()
+	for _, n := range []string{"wlan0", "wlan2"} {
+		if err := os.MkdirAll(filepath.Join(dir, "net", n), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
 	e.tr = &Tracker{Runner: e.f, Path: filepath.Join(dir, "clients.json"), ARPPath: filepath.Join(dir, "arp"),
-		Now: func() time.Time { return e.now }, Log: log.New(io.Discard, "", 0)}
+		SysNet: filepath.Join(dir, "net"), Now: func() time.Time { return e.now }, Log: log.New(io.Discard, "", 0)}
 	e.tr.Load()
 	return e
 }
 
 // restart is a new tracker (a new process) on the same file.
 func (e *env) restart() {
-	e.tr = &Tracker{Runner: e.f, Path: e.tr.Path, ARPPath: e.tr.ARPPath, Now: func() time.Time { return e.now }, Log: e.tr.Log}
+	e.tr = &Tracker{Runner: e.f, Path: e.tr.Path, ARPPath: e.tr.ARPPath, SysNet: e.tr.SysNet, Now: func() time.Time { return e.now }, Log: e.tr.Log}
 	e.tr.Load()
 }
 
@@ -417,5 +426,67 @@ func TestNormalizeMAC(t *testing.T) {
 		if got != want || ok != (want != "") {
 			t.Errorf("%q: %q %v", in, got, ok)
 		}
+	}
+}
+
+func TestMissingInterfacesAreNotAsked(t *testing.T) {
+	e := newEnv(t, t0)
+	e.poll(0)
+	for _, c := range e.f.calls {
+		if strings.HasPrefix(c, "iw dev wlan1") || strings.HasPrefix(c, "iw dev wlan3") {
+			t.Fatalf("asked a missing interface: %s", c)
+		}
+	}
+	if !slices.Contains(e.f.calls, "iw dev wlan2 station dump") {
+		t.Fatalf("calls %v", e.f.calls)
+	}
+}
+
+func TestRestartWithFailingUbusKeepsTheMonth(t *testing.T) {
+	e := newEnv(t, t0) // the 23rd, clear day 15
+	e.f.clear = `{"enable":"1","clearday":"15"}`
+	e.f.stations["wlan2"] = sta(macA, 0, 0, 1)
+	e.poll(0)
+	e.f.stations["wlan2"] = sta(macA, 100, 1000, 3)
+	e.poll(2 * time.Second)
+	if err := e.tr.Save(); err != nil {
+		t.Fatal(err)
+	}
+	// homenet restarts while ubus and date fail (not ready, a timeout).
+	e.f.ubusDown = true
+	e.restart()
+	e.f.stations["wlan2"] = sta(macA, 200, 2000, 8)
+	e.poll(3 * time.Second)
+	v := e.client(macA)
+	if v.Month.Down != 2000 || v.Today.Down != 2000 || v.CountingSince != "2026-12-14T23:00:00Z" {
+		t.Fatalf("after a restart with ubus down: %+v", v)
+	}
+	// The reads are tried again at the next poll, not an hour later.
+	e.f.ubusDown = false
+	e.f.calls = nil
+	e.poll(2 * time.Second)
+	if !slices.ContainsFunc(e.f.calls, func(c string) bool { return strings.Contains(c, "get_wwandst_clearday") }) ||
+		!slices.Contains(e.f.calls, "date +%z") {
+		t.Fatalf("not retried: %v", e.f.calls)
+	}
+	if v := e.client(macA); v.Month.Down != 2000 {
+		t.Fatalf("after ubus came back: %+v", v)
+	}
+}
+
+func TestFreshStartWithoutUbusDoesNotRollOver(t *testing.T) {
+	e := newEnv(t, t0)
+	e.f.ubusDown = true
+	e.f.clear = `{"enable":"1","clearday":"15"}`
+	e.f.stations["wlan2"] = sta(macA, 0, 0, 1)
+	e.poll(0)
+	e.f.stations["wlan2"] = sta(macA, 100, 1000, 3)
+	e.poll(2 * time.Second)
+	e.f.ubusDown = false
+	e.f.stations["wlan2"] = sta(macA, 100, 1500, 5)
+	e.poll(2 * time.Second)
+	v := e.client(macA)
+	if v.Month.Down != 1500 || v.Today.Down != 1500 || v.CountingSince != "2026-12-14T23:00:00Z" {
+		t.Fatalf("the first known clear day zeroed the counts: %+v", v)
 	}
 }

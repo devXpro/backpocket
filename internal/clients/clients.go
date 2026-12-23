@@ -16,6 +16,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -107,6 +108,8 @@ type rawKey struct{ iface, mac string }
 // file is clients.json.
 type file struct {
 	SavedAt  time.Time `json:"saved_at"`
+	OffsetS  *int      `json:"utc_offset_s,omitempty"` // the last UTC offset read from the router
+	ClearDay int       `json:"clear_day,omitempty"`    // the last clear day read from the router
 	Clients  []*entry  `json:"clients"`
 	Stations []raw     `json:"stations"`
 }
@@ -128,6 +131,7 @@ type Tracker struct {
 	Runner  Runner
 	Path    string // /data/homenet/clients.json
 	ARPPath string // /proc/net/arp
+	SysNet  string // /sys/class/net: interfaces missing there are not asked; "" asks all
 	Now     func() time.Time
 	Log     *log.Logger
 
@@ -142,10 +146,14 @@ type Tracker struct {
 	names    map[string]string
 	offset   time.Duration // router local time minus UTC
 	clearday int           // 1 … 31
-	lastSave time.Time
+	// Whether offset and clearday came from the router (now or before a
+	// restart). Until then days and periods do not roll over: a guessed
+	// value would zero every counter.
+	offsetKnown, cleardayKnown bool
+	lastSave                   time.Time
 
-	// owned by the poll goroutine
-	ifacesAt, namesAt, clockAt time.Time
+	// owned by the poll goroutine; a read that failed is tried again at the next poll
+	ifacesAt, namesAt, offsetAt, cleardayAt time.Time
 }
 
 // Load reads the file. A missing file starts empty; an unreadable one is
@@ -179,6 +187,12 @@ func (t *Tracker) Load() {
 		t.saved[rawKey{r.Iface, r.MAC}] = r
 	}
 	t.savedAt = f.SavedAt
+	if f.OffsetS != nil {
+		t.offset, t.offsetKnown = time.Duration(*f.OffsetS)*time.Second, true
+	}
+	if f.ClearDay >= 1 && f.ClearDay <= 31 {
+		t.clearday, t.cleardayKnown = f.ClearDay, true
+	}
 }
 
 // NormalizeMAC returns an Ethernet MAC in upper case with colons.
@@ -233,6 +247,12 @@ func (t *Tracker) Poll() {
 	}
 	dumps := make([]dump, 0, len(ifaces))
 	for _, ifc := range ifaces {
+		if t.SysNet != "" {
+			if _, err := os.Stat(filepath.Join(t.SysNet, ifc.Name)); err != nil {
+				dumps = append(dumps, dump{iface: ifc}) // guest Wi-Fi off, or a Wi-Fi restart
+				continue
+			}
+		}
 		out, err := t.Runner.Run("iw", "dev", ifc.Name, "station", "dump")
 		dumps = append(dumps, dump{iface: ifc, stations: parseStations(out), ok: err == nil})
 	}
@@ -355,18 +375,32 @@ func (t *Tracker) keys(now time.Time) (day, period string) {
 }
 
 // rollover zeroes Today on a new local day and Month on a new period. While
-// the clock is unset nothing rolls over.
+// the clock is unset nothing rolls over; nor do days before the UTC offset
+// and periods before the clear day have been read from the router once.
 func (t *Tracker) rollover(now time.Time, day, period string) {
 	if now.Before(sane) {
 		return
 	}
 	for _, e := range t.entries {
-		if e.Day != day {
+		if e.Day != day && t.offsetKnown {
 			e.Day, e.Today = day, Amount{}
 		}
-		if e.Period != period {
+		if e.Period != period && t.offsetKnown && t.cleardayKnown {
 			e.Period, e.Month = period, Amount{}
 		}
+	}
+}
+
+// rekey moves the day and period keys to the current ones without zeroing:
+// the keys of entries made before the router's offset and clear day were
+// first known were guesses, and their counts belong to the current ones.
+func (t *Tracker) rekey(now time.Time) {
+	if now.Before(sane) {
+		return
+	}
+	day, period := t.keys(now)
+	for _, e := range t.entries {
+		e.Day, e.Period = day, period
 	}
 }
 
@@ -432,6 +466,13 @@ func (t *Tracker) saveLocked(now time.Time) error {
 	slices.SortFunc(f.Clients, func(a, b *entry) int { return cmp.Compare(a.MAC, b.MAC) })
 	for _, r := range t.last {
 		f.Stations = append(f.Stations, r)
+	}
+	if t.offsetKnown {
+		secs := int(t.offset / time.Second)
+		f.OffsetS = &secs
+	}
+	if t.cleardayKnown {
+		f.ClearDay = t.clearday
 	}
 	slices.SortFunc(f.Stations, func(a, b raw) int { return cmp.Or(cmp.Compare(a.Iface, b.Iface), cmp.Compare(a.MAC, b.MAC)) })
 	b, err := json.Marshal(f)
@@ -624,7 +665,8 @@ func (t *Tracker) MACOf(ip string) string {
 }
 
 // refresh re-reads the interfaces and names every minute, the UTC offset and
-// the clear day every hour. Failures keep the previous values.
+// the clear day every hour. Failures keep the previous values; a failed
+// offset or clear day read is tried again at the next poll.
 func (t *Tracker) refresh(now time.Time) {
 	if t.ifacesAt.IsZero() || now.Sub(t.ifacesAt) >= ifacesEvery {
 		t.ifacesAt = now
@@ -638,18 +680,29 @@ func (t *Tracker) refresh(now time.Time) {
 		t.ifaces = ifaces
 		t.mu.Unlock()
 	}
-	if t.clockAt.IsZero() || now.Sub(t.clockAt) >= clockEvery {
-		t.clockAt = now
-		off, okOff := t.readOffset()
-		cd, okCD := t.readClearday()
-		t.mu.Lock()
-		if okOff {
-			t.offset = off
+	if t.offsetAt.IsZero() || now.Sub(t.offsetAt) >= clockEvery {
+		if off, ok := t.readOffset(); ok {
+			t.offsetAt = now
+			t.mu.Lock()
+			first := !t.offsetKnown
+			t.offset, t.offsetKnown = off, true
+			if first {
+				t.rekey(now)
+			}
+			t.mu.Unlock()
 		}
-		if okCD {
-			t.clearday = cd
+	}
+	if t.cleardayAt.IsZero() || now.Sub(t.cleardayAt) >= clockEvery {
+		if cd, ok := t.readClearday(); ok {
+			t.cleardayAt = now
+			t.mu.Lock()
+			first := !t.cleardayKnown
+			t.clearday, t.cleardayKnown = cd, true
+			if first {
+				t.rekey(now)
+			}
+			t.mu.Unlock()
 		}
-		t.mu.Unlock()
 	}
 	if t.namesAt.IsZero() || now.Sub(t.namesAt) >= namesEvery {
 		t.namesAt = now
