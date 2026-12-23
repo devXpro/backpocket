@@ -5,7 +5,7 @@ page. Base URL `http://192.168.0.1:9191` (the address `homenet serve` listens on
 page (`GET /`) and `204 No Content`.
 
 Changes to this API are additive. The section "Deviations and additions" at the end lists every place where this
-document goes beyond or differs from the brief (`PROFILES-BRIEF.md`, section "Contract").
+document goes beyond or differs from the original specification of the VPN profiles build.
 
 ## Rules for every request
 
@@ -87,6 +87,35 @@ The redacted view of a WireGuard client config (`wgconf.Summary`). The peer key 
 | `active_profile` | **new**, `{"id", "name"}` of the active profile; absent when none is active |
 | `last_error` | why the last apply failed; absent when it worked |
 | `changed_at` | when the owner last changed the switch or picked another profile with `POST /api/v1/tunnel` (since the daemon started) |
+
+### Client
+
+One device's traffic and speed limit (`GET /api/v1/clients` lists them; reset and limit return one).
+
+```json
+{ "mac": "AA:BB:CC:DD:EE:FF", "name": "Kid's iPad", "online": true, "iface": "wlan2", "band": "5g", "guest": false,
+  "down_bytes_per_s": 1250000, "up_bytes_per_s": 31000,
+  "today": { "down": 1073741824, "up": 52428800 },
+  "month": { "down": 21474836480, "up": 1073741824 },
+  "counting_since": "2026-11-30T23:00:00Z",
+  "limit": { "down_kbps": 5000, "up_kbps": 0 } }
+```
+
+| Field | Notes |
+|---|---|
+| `mac` | upper case with colons |
+| `name` | optional: the router's name for the device (the name set in the stock admin, else its DHCP host name); absent when unknown. Pocket Router keeps its own names. |
+| `online` | associated to the router's Wi-Fi at the last poll |
+| `iface`, `band`, `guest` | the Wi-Fi interface (`wlan2`), its band (`2.4g`, `5g`, `6g`) and whether it is a guest network; `""`, `""`, `false` when offline |
+| `down_bytes_per_s`, `up_bytes_per_s` | speed over the last poll (2 s); 0 offline and on the first reading of a new association |
+| `today`, `month` | bytes; `down` = router → device (the station's tx counter), `up` = device → router (rx) |
+| `counting_since` | RFC 3339, UTC: where `month` starts, the later of the monthly period start (local midnight of the router's "clear day", `zwrt_data get_wwandst_clearday`; the 1st when that is off) and the last manual reset. `today` starts at the later of local midnight and the last reset. |
+| `limit` | absent = none; a direction at 0 = unlimited |
+
+Counters come from the Wi-Fi driver (`iw dev wlanX station dump`), the only per-device numbers on this router that see
+traffic the IPA hardware offload forwards. They cover Wi-Fi clients only (USB and cable clients are not listed).
+Station counters restart when a device re-associates or changes band; homenet counts across that. Records of devices
+not seen for 62 days are dropped.
 
 ## Endpoints
 
@@ -219,6 +248,63 @@ case is allowed. Errors: `not_found`, `name_required` (also for a body without `
   without naming a profile answers `409 no_profile`.
 - Unknown id: `404 not_found`.
 
+### `GET /api/v1/clients`
+
+```json
+{ "interval_s": 2,
+  "limits": { "state": "paused", "reason": "stock_limit", "accelerator": false },
+  "clients": [Client, …] }
+```
+
+- `interval_s`: how often the counters are read; poll no faster while showing live speed.
+- `clients`: devices online now, devices seen since the start of the monthly period, and devices with a saved limit
+  (also one never seen yet), by this period's usage (down + up, largest first).
+- `limits.state`: `off` (no limit saved), `active`, `paused` with `reason`:
+  - `stock_limit`: the router's own speed limit is on (`zwrt_router.qos.total_limit_switch` or
+    `st_total_limit_switch`); homenet removes its rules and leaves the router's QoS alone while it lasts;
+  - `power_saving`: Power Saving is on (`zwrt_zte_mc.power.power_saver_mode`), same;
+  - `apply_failed`: applying the limits failed, or the router's own internet check (one DNS query to 1.1.1.1) worked
+    before the change and failed three times in the 30 s after it; everything was undone. The limits stay saved and
+    are tried again after the next `POST /api/v1/clients/limit` (any value) or a restart of homenet.
+- `limits.accelerator`: the hardware path (IPA) is on. homenet switches it off while a limit is applied and the tunnel
+  is off (without that, tc never sees the traffic), and back on when it is no longer needed, unless the router's own
+  QoS owns it. Read every 10 s.
+- `reason` is absent unless `state` is `paused`.
+
+An older homenet answers `404 not_found` here: the app hides the features. So does this one when the file
+`/data/homenet/CLIENTS_OFF` existed at its start (the owner's off switch for this part).
+
+### `POST /api/v1/clients/reset`
+
+Body `{"mac": "aa:bb:cc:dd:ee:ff"}` (any case, `:` or `-`). Zeroes `today` and `month` and moves `counting_since` to
+now; saved at once.
+
+| Result | Body |
+|---|---|
+| `200` | the Client |
+| `400 bad_request` | not JSON, or `mac` is not an Ethernet MAC |
+| `404 not_found` | homenet has no record of the MAC |
+| `500 internal` | the file could not be written; nothing changed |
+
+### `POST /api/v1/clients/limit`
+
+Body `{"mac": "…", "down_kbps": 5000, "up_kbps": 0}`. Both fields are required; 0 is unlimited, both 0 removes the
+limit. A MAC not seen yet is allowed: the limit applies when it shows up. Saved at once; the rules follow within a
+second (the call does not wait for them or for the 30 s internet check: read `limits` afterwards).
+
+| Result | Body |
+|---|---|
+| `200` | the Client, with its new `limit` (absent when removed) |
+| `400 bad_request` | not JSON, a bad MAC, a missing or non-integer `down_kbps` / `up_kbps` |
+| `400 limit_out_of_range` | a direction outside 100 … 1 000 000 kbit/s (and not 0): `{"error", "code", "min_kbps": 100, "max_kbps": 1000000}`; on the device sending the request (its IP → MAC through the router's ARP and IPv6 neighbour tables) the floor is 500: `"min_kbps": 500` |
+| `409 own_device` | only from builds before 2026-12-23 evening, which refused any limit on the requester's own device |
+| `500 internal` | the file could not be written; nothing changed |
+
+How limits work on the router: download with an htb root on each Wi-Fi interface (a class per limited device, a u32
+filter on the destination MAC; other traffic is not shaped), upload with an ingress qdisc on each Wi-Fi interface whose
+u32 filter on the source MAC redirects into an unused ifb with an htb root. Rules are checked every 10 s and rebuilt
+after a Wi-Fi restart. Nothing survives a reboot except the saved limits, which homenet applies again at start.
+
 ## Limits
 
 | What | Limit | Code |
@@ -249,7 +335,7 @@ mark are fine.
 | `name_required` | 400 | create, rename | the name is empty after trimming (a dry run may omit it) |
 | `name_too_long` | 400 | create, rename | the name is longer than 40 characters after trimming |
 | `name_taken` | 409 | create, rename | another profile has this name (case does not matter) |
-| `not_found` | 404 | rename, delete, tunnel, any unknown path | no such profile (or route) |
+| `not_found` | 404 | rename, delete, tunnel, clients, any unknown path | no such profile, client (or route) |
 | `active_profile` | 409 | delete | the profile is active and the tunnel is on |
 | `limit_reached` | 409 | create | there are already 20 profiles |
 | `too_large` | 413 | create, rename | a size limit above |
@@ -257,7 +343,9 @@ mark are fine.
 | `qr_not_wireguard` | 400 | create | the QR code holds something else (no `[Interface]`) |
 | `unsupported_image` | 415 | create | not a readable JPEG or PNG (HEIC, GIF, a damaged file, …) |
 | `no_profile` | 409 | tunnel | switching on while no profile is active |
-| `bad_request` | 400 | create, rename, tunnel | malformed request: not JSON, a wrong `Content-Type`, two sources in one form |
+| `bad_request` | 400 | create, rename, tunnel, clients | malformed request: not JSON, a wrong `Content-Type`, two sources in one form, a bad MAC or a missing limit field |
+| `limit_out_of_range` | 400 | clients/limit | a limit outside 100 … 1 000 000 kbit/s; the body adds `min_kbps` and `max_kbps` |
+| `own_device` | 409 | clients/limit | older builds only: the requester's own device could not be limited (now it can, from 500 kbit/s) |
 | `login_required` | 401 | every endpoint with a session | no or expired session |
 | `missing_header` | 403 | every state change | no `X-Homenet: 1` |
 | `unknown_host` | 421 | everything | wrong `Host` header |
@@ -291,3 +379,17 @@ mark are fine.
    also a failed one.
 10. **`tunnel.kill_switch_ipv6`** is new in the Status (additive): the kill switch now has an IPv6 routing rule next to
     the IPv4 one. `kill_switch` keeps its meaning (the IPv4 rule). homenet's page shows "armed" only when both are.
+
+### Per-device traffic and speed limits (2026-12-23, relative to the Devices build's original specification)
+
+11. **`POST /api/v1/clients/limit` requires both `down_kbps` and `up_kbps`**: a missing one is `bad_request`, so a
+    client bug cannot remove a limit by leaving a field out.
+12. **The requester's own device can be limited from 500 kbit/s each way** (the owner's choice, 2026-12-23): lower gets `limit_out_of_range` with `"min_kbps": 500`. Earlier builds answered `409 own_device` to any limit on it; removing one was always allowed.
+13. **`POST /api/v1/clients/reset` answers `404` only without any record.** A MAC that has only a saved limit (never
+    seen) resets fine (its counters are zero anyway).
+14. **Which clients are listed**: online now, seen since the start of the monthly period, or with a saved limit.
+15. **Speeds are 0 on the first reading** of a new association (a band hop, a re-association, homenet's start).
+16. **The limit call returns before the rules are applied**; `limits.state` shows the outcome on the next `GET`
+    (`apply_failed` up to about 30 s later).
+17. **`CLIENTS_OFF`**: with `/data/homenet/CLIENTS_OFF` present at start, the three endpoints answer `404 not_found` like
+    an older homenet.

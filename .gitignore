@@ -1,6 +1,6 @@
-# homenet repository: the router-side WireGuard daemon for the ZTE U60 Pro.
+# Backpocket: root-level add-on for the ZTE U60 Pro (the homenet daemon).
 
-# Build output (scripts and DEPLOY-PROFILES.md rebuild it; the deployed sha256 is recorded there)
+# Build output (the deployed sha256 is recorded in docs/deploy-*.md)
 /bin/
 
 # WireGuard profiles live only on the router

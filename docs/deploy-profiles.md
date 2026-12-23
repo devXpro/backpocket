@@ -1,8 +1,9 @@
 # Deploying homenet with profiles
 
-This is the procedure for putting the profiles build on the router. Nothing here has been run yet: the deploy needs
-the owner's go and a time window, and only one agent may work on the router at a time (HANDOFF section 9). There is
-no git; never run git.
+How the profiles build went onto the router (2026-12-04): what ships, the deploy, the rollback and the after-deploy
+leak checklist. Only one person or tool should work on the router at a time. ADB comes from the stock firmware itself:
+sign in to the web admin's ubus API (`zwrt_web web_login`) and call `zwrt_bsp.usb set {"mode": "debug"}`; the port
+goes back to normal at the next reboot.
 
 ## What ships
 
@@ -17,14 +18,14 @@ no git; never run git.
   kill switch at boot (see "Current deployed binary: known leak"), and only the new binary knows that rule (it adopts
   it at start and removes it when switched off).
 - Build: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/homenet-linux-arm64
-  ./cmd/homenet` with go1.25.9. The build is reproducible: the rollback binary rebuilt from the snapshot sources gave
-  the same sha256, and two clean builds of the new one match.
-- The growth (+1.3 MB) is almost all the QR decoder: `github.com/makiuchi-d/gozxing` v0.1.1, MIT (the brief guessed
-  Apache-2.0; gozxing is an MIT port of the Apache-2.0 ZXing), plus `golang.org/x/text` and `image/jpeg`, `image/png`.
+  ./cmd/homenet` with go1.25.9. The build is reproducible: the rollback binary rebuilt from its sources gave the same
+  sha256, and two clean builds of the new one match.
+- The growth (+1.3 MB) is almost all the QR decoder: `github.com/makiuchi-d/gozxing` v0.1.1, MIT (an MIT port of the
+  Apache-2.0 ZXing), plus `golang.org/x/text` and `image/jpeg`, `image/png`.
 - `start.sh` still runs `homenet serve -profile /data/homenet/profile.conf`, and its grep for `"enabled": *true` still
   matches the new `state.json`. Its only other change is `DIR=${HOMENET_DIR:-/data/homenet}` (the override is for the
   test; nothing on the router sets it).
-- Rollback point for everything: `u60-stack/snapshots/homenet-deployed-20261204-0917.tar.gz` (sources and binary).
+- Rollback point for everything: the tag `homenet-deployed-2026-12-04` (sources; the binary rebuilds from it with the same sha256).
 
 ## Before you start
 
@@ -33,18 +34,18 @@ no git; never run git.
    `shasum -a 256 deploy/start.sh` give the sha256 values above.
 2. Read the current state from the page (or `GET /api/v1/status` with the app): on or off, handshake age. Leave it as
    it is: while serve restarts, the kernel keeps the tunnel and the kill switch.
-3. Order the steps so the API stays reachable (HANDOFF section 9): in ADB (debug) mode the USB network disappears, so
+3. Order the steps so the API stays reachable: in ADB (debug) mode the USB network disappears, so
    use the page from the iPhone on the router's Wi-Fi while ADB is on.
 
-## Deploy steps (HANDOFF section 6 "Redeploy", adapted to the autostart loop)
+## Deploy steps
 
-Since the autostart (device log 08), `start.sh` restarts `homenet serve` 5 s after it exits, with whatever binary is
+Since the autostart, `start.sh` restarts `homenet serve` 5 s after it exits, with whatever binary is
 at `/data/homenet/homenet`. So the binary is replaced first and the running serve is stopped afterwards; the launcher
 brings up the new one. `start.sh` is replaced with `mv` too: the running launcher keeps reading its old copy (a shell
 reads its script as it goes, so never overwrite the file in place), and the new one runs from the next boot.
 
-1. ADB on: run `tools/enable_adb.py` from a venv, with the admin password on its stdin straight from the Keychain item
-   `u60-admin` (never echo it). Use `adb exec-out` for every command below (clean output, exit codes).
+1. ADB on (see the top of this file); keep the admin password out of shell history and logs. Use `adb exec-out` for
+   every command below (clean output, exit codes).
 2. Check that the launcher loop runs (the new serve depends on it):
    `adb exec-out sh -c 'for p in /proc/[0-9]*; do c=$(tr "\0" " " <$p/cmdline 2>/dev/null); case "$c" in *start.sh*) echo "${p#/proc/} $c";; esac; done'`
    If nothing is printed, step 7 must start it: `adb exec-out sh -c 'nohup /data/homenet/start.sh >/dev/null 2>&1 &'`.
@@ -112,12 +113,12 @@ them, a later redeploy picks them up again. Roll back both files together, with 
    tunnel is off again, or reboot with it off.
 
 Emergency stop of the whole thing, as before: `touch /data/homenet/DISABLE` (no autostart at the next boot), or
-remove the rc.local hook (device log 08).
+remove the rc.local hook.
 
 ## After-deploy checklist
 
-Repeat what device logs 04, 06, 07 and 08 proved, plus the switch and the early IPv6 block. Write the results to a new
-device log.
+Repeat the earlier deploy checks (the tunnel, the kill switch, DNS through the tunnel, the autostart), plus the switch
+and the early IPv6 block, and write the results down.
 
 1. **Page and app.** `http://192.168.0.1:9191` from the iPhone: the login works, the status card shows "Profile:
    Home" and "Kill switch: armed", the profile list shows "Home" ticked. The app's Home Route card still works
@@ -166,7 +167,7 @@ device log.
 
 ## Current deployed binary: known leak
 
-The binary on the router today (`41413b72…`, with the `start.sh` of device log 08) can let LAN traffic out with the
+The binary on the router before this build (`41413b72…`, with its `start.sh`) can let LAN traffic out with the
 tunnel on, under these exact conditions:
 
 1. **The tunnel is switched on while the home endpoint does not resolve** (DNS through the operator fails, the WAN is
