@@ -6,7 +6,11 @@
 // sha256 and size) and manifest.json.sig (an ed25519 signature over the
 // manifest's exact bytes). The updater checks once a day and on demand, and
 // downloads only when the owner presses Install or turned auto-install on:
-// the router is often on paid mobile data.
+// the router is often on paid mobile data. The stable channel reads the
+// latest release through the repository's download links, never the REST
+// API, whose 60 requests an hour are shared by every router behind a
+// carrier's NAT; the beta channel needs the API to see pre-releases and
+// falls back to the stable path when that limit is reached.
 //
 // An install downloads to update/, checks the signature against the keys
 // built into this binary, then each file's size and sha256, runs the new

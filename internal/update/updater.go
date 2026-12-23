@@ -42,7 +42,8 @@ const (
 // then Run in its own goroutine; call Started once the build is healthy.
 type Updater struct {
 	Dir      string // /data/backpocket
-	API      string // DefaultAPI
+	API      string // the REST API of the repository; DefaultAPI when empty
+	Web      string // the repository's web address, for download links; DefaultWeb when empty
 	Client   *http.Client
 	Keys     []ed25519.PublicKey
 	Current  string        // this build's version
@@ -84,6 +85,12 @@ type offer struct {
 func (u *Updater) Load() {
 	u.mu.Lock()
 	defer u.mu.Unlock()
+	if u.API == "" {
+		u.API = DefaultAPI
+	}
+	if u.Web == "" {
+		u.Web = DefaultWeb
+	}
 	u.settings = Settings{Channel: Stable}
 	if b, err := os.ReadFile(filepath.Join(u.Dir, channelFile)); err == nil && strings.TrimSpace(string(b)) == Beta {
 		u.settings.Channel = Beta
@@ -273,25 +280,84 @@ func (u *Updater) runCheck() {
 	}
 }
 
-// check finds the newest release of the channel and, if it is newer than
-// this build, verifies its manifest. nil means nothing to install.
+// check finds the newest build of the channel and, if it is newer than this
+// one, verifies its manifest. nil means nothing to install. Stable reads the
+// latest release through its download links, never the API; beta needs the
+// API (the only way to see pre-releases) and, when its request limit is
+// reached, checks the latest stable release instead.
 func (u *Updater) check(ctx context.Context) (*offer, error) {
 	u.mu.Lock()
 	channel, skip := u.settings.Channel, u.saved.Skip
 	u.mu.Unlock()
+	if channel != Beta {
+		return u.checkLatest(ctx, skip)
+	}
+	off, err := u.checkReleases(ctx, channel, skip)
+	var limited RateLimitError
+	if errors.As(err, &limited) {
+		u.Log.Printf("update: %v; checking the latest stable release instead", err)
+		return u.checkLatest(ctx, skip)
+	}
+	return off, err
+}
+
+// checkLatest reads the manifest of the release GitHub marks as the latest
+// (never a pre-release) through the repository's download links: they
+// redirect to the release CDN, which is outside the API's request quota.
+// Behind a carrier's NAT many routers share one address and its 60 API
+// requests an hour. The signature comes from the release the manifest
+// names, so a release published in between cannot pair one release's
+// manifest with another's signature. No latest release, or one without the
+// signature, offers nothing.
+func (u *Updater) checkLatest(ctx context.Context, skip string) (*offer, error) {
+	body, err := u.get(ctx, u.Web+"/releases/latest/download/"+ManifestAsset, MaxManifest, false)
+	if errors.Is(err, errNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var named struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(body, &named); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrManifest, err)
+	}
+	ver, err := ParseVersion(named.Version)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrManifest, err)
+	}
+	if !u.wanted(ver, skip) {
+		return nil, nil
+	}
+	assets := map[string]string{}
+	for _, name := range []string{BinaryAsset, LauncherAsset, ManifestAsset, SignatureAsset} {
+		assets[name] = u.Web + "/releases/download/v" + ver.String() + "/" + name
+	}
+	sig, err := u.get(ctx, assets[SignatureAsset], MaxSignature, false)
+	if errors.Is(err, errNotFound) {
+		return nil, nil // an incomplete release is skipped, as on the API path
+	}
+	if err != nil {
+		return nil, err
+	}
+	m, err := u.verify(body, sig, ver)
+	if err != nil {
+		return nil, err
+	}
+	return &offer{Release: Release{Version: m.Version, Size: m.Size(), NotesURL: m.NotesURL, Date: m.Date}, Assets: assets}, nil
+}
+
+// checkReleases lists the releases through the API and takes the newest of
+// the channel.
+func (u *Updater) checkReleases(ctx context.Context, channel, skip string) (*offer, error) {
 	list, err := u.releases(ctx)
 	if err != nil {
 		return nil, err
 	}
 	rel, ver, ok := Pick(list, channel)
-	if !ok {
+	if !ok || !u.wanted(ver, skip) {
 		return nil, nil
-	}
-	if cur, err := ParseVersion(u.Current); err == nil && ver.Compare(cur) <= 0 {
-		return nil, nil // up to date; never a downgrade
-	}
-	if ver.String() == skip {
-		return nil, nil // it was rolled back on this router
 	}
 	assets := map[string]string{}
 	for _, name := range []string{BinaryAsset, LauncherAsset, ManifestAsset, SignatureAsset} {
@@ -302,9 +368,17 @@ func (u *Updater) check(ctx context.Context) (*offer, error) {
 	if err != nil {
 		return nil, err
 	}
-
 	return &offer{Release: Release{Version: m.Version, Size: m.Size(), NotesURL: m.NotesURL, Date: m.Date, Prerelease: rel.Prerelease},
 		Assets: assets}, nil
+}
+
+// wanted reports whether ver may be offered: newer than this build (never a
+// downgrade) and not a version the launcher rolled back on this router.
+func (u *Updater) wanted(ver Version, skip string) bool {
+	if cur, err := ParseVersion(u.Current); err == nil && ver.Compare(cur) <= 0 {
+		return false
+	}
+	return ver.String() != skip
 }
 
 // manifest downloads and verifies the manifest of version ver and checks
@@ -318,6 +392,12 @@ func (u *Updater) manifest(ctx context.Context, assets map[string]string, ver Ve
 	if err != nil {
 		return nil, err
 	}
+	return u.verify(body, sig, ver)
+}
+
+// verify checks the signature and the manifest, that it is version ver's,
+// and that it runs on this router.
+func (u *Updater) verify(body, sig []byte, ver Version) (*Manifest, error) {
 	m, err := Verify(body, sig, u.Keys)
 	if err != nil {
 		return nil, err

@@ -334,13 +334,15 @@ apart before signing in.
 | `model`, `firmware` | from the router's own `uci get zwrt_common_info common_config`, as the stock web page reads them; `""` until ubus answers |
 | `uptime_s`, `router_uptime_s` | seconds since Backpocket started, and since the router booted |
 | `hook` | the autostart line in `/etc/rc.local`: `installed` or `absent` (a firmware update removes it: Backpocket Setup's Repair puts it back) |
-| `update.state` | `idle` (nothing newer, or not checked yet), `checking`, `available`, `downloading` (`downloaded` of `available.size` bytes), `installing` (the checks and the swap; then Backpocket restarts into the new build), `failed` (`reason` says why, e.g. GitHub's request limit or a file that does not match), `rolled_back` (`rolled_back_from`: the new build did not start and the launcher went back; shown until the next check) |
+| `update.state` | `idle` (nothing newer, or not checked yet), `checking`, `available`, `downloading` (`downloaded` of `available.size` bytes), `installing` (the checks and the swap; then Backpocket restarts into the new build), `failed` (`reason` says why, e.g. no connection or a file that does not match), `rolled_back` (`rolled_back_from`: the new build did not start and the launcher went back; shown until the next check) |
 | `update.checked_at` | the last finished check; absent before the first |
 | `update.available` | the update on offer: `version`, `size` (the bytes Install downloads), `notes_url`, `date`, `prerelease`; absent when none |
 | `update.last` | the last event, kept across restarts: `kind` is `installed` (`version`, `from`), `failed` (`version`, `reason`), `rolled_back` (`version` that failed, `from` the build running now, `reason`) or `stopped` (the launcher stopped Backpocket after 5 crashes within 2 minutes, until the router restarted); `at` is RFC 3339 UTC |
 
-Checks run once a day and on demand, against GitHub's API without a token, and download only the release's manifest
-and signature (a few KB). Only Install, or auto-install, downloads the build.
+Checks run once a day and on demand and download only the release's manifest and signature (a few KB); only Install,
+or auto-install, downloads the build. The stable channel reads the latest release through GitHub's download links,
+never its API; the beta channel lists releases through the API (60 requests an hour per address, shared behind a
+carrier's NAT) and, when that limit is reached, checks the latest stable release instead for that time.
 
 ### `POST /api/v1/system/update/check`
 

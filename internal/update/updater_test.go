@@ -21,17 +21,32 @@ import (
 	"github.com/devXpro/backpocket/internal/layout"
 )
 
-// github is a fake GitHub over TLS: the release list and the asset
-// downloads, which go through a redirect as on the real one.
+// github is a fake GitHub over TLS, with the routes the updater uses:
+//
+//	/repos/devXpro/backpocket/releases              the REST API's release list (beta)
+//	/devXpro/backpocket/releases/latest/download/X  redirects to the latest release's X (stable)
+//	/devXpro/backpocket/releases/download/<tag>/X   redirects to the CDN
+//	/objects/<tag>/X                                the CDN
+//
+// "Latest" is the newest published release that is not a pre-release, as
+// GitHub marks it by default.
 type github struct {
 	t        *testing.T
 	srv      *httptest.Server
 	mu       sync.Mutex
-	releases []GitHubRelease
-	files    map[string][]byte // "/download/<tag>/<asset>" -> content
-	served   []string          // asset paths served
+	releases []GitHubRelease   // newest first
+	files    map[string][]byte // "<tag>/<asset>" -> content
+	served   []string          // "<tag>/<asset>" the CDN served
+	hits     []string          // the paths asked for, except the CDN's
 	limited  bool              // answer the API with the rate limit
+	broken   bool              // answer the API with a 500
+	plain    string            // when set, the latest links redirect to this plain-http origin
 }
+
+const (
+	apiPath = "/repos/devXpro/backpocket/releases"
+	webPath = "/devXpro/backpocket/releases/"
+)
 
 func newGitHub(t *testing.T) *github {
 	g := &github{t: t, files: map[string][]byte{}}
@@ -43,8 +58,12 @@ func newGitHub(t *testing.T) *github {
 func (g *github) serve(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	p := r.URL.Path
+	if !strings.HasPrefix(p, "/objects/") {
+		g.hits = append(g.hits, p)
+	}
 	switch {
-	case r.URL.Path == "/repos/devXpro/backpocket/releases":
+	case p == apiPath:
 		if r.Header.Get("User-Agent") == "" || r.URL.Query().Get("per_page") == "" {
 			http.Error(w, "bad request", http.StatusBadRequest)
 			return
@@ -55,17 +74,29 @@ func (g *github) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"message":"API rate limit exceeded"}`, http.StatusForbidden)
 			return
 		}
+		if g.broken {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
 		_ = json.NewEncoder(w).Encode(g.releases)
-	case strings.HasPrefix(r.URL.Path, "/download/"):
-		http.Redirect(w, r, "/objects"+strings.TrimPrefix(r.URL.Path, "/download"), http.StatusFound)
-	case strings.HasPrefix(r.URL.Path, "/objects/"):
-		path := "/download" + strings.TrimPrefix(r.URL.Path, "/objects")
-		b, ok := g.files[path]
+	case strings.HasPrefix(p, webPath+"latest/download/"):
+		i := slices.IndexFunc(g.releases, func(r GitHubRelease) bool { return !r.Prerelease && !r.Draft })
+		if i < 0 {
+			http.NotFound(w, r)
+			return
+		}
+		to := webPath + "download/" + g.releases[i].Tag + "/" + strings.TrimPrefix(p, webPath+"latest/download/")
+		http.Redirect(w, r, g.plain+to, http.StatusFound)
+	case strings.HasPrefix(p, webPath+"download/"):
+		http.Redirect(w, r, "/objects/"+strings.TrimPrefix(p, webPath+"download/"), http.StatusFound)
+	case strings.HasPrefix(p, "/objects/"):
+		key := strings.TrimPrefix(p, "/objects/")
+		b, ok := g.files[key]
 		if !ok {
 			http.NotFound(w, r)
 			return
 		}
-		g.served = append(g.served, path)
+		g.served = append(g.served, key)
 		_, _ = w.Write(b)
 	default:
 		http.NotFound(w, r)
@@ -79,9 +110,8 @@ func (g *github) publish(r release, pre bool) {
 	tag := "v" + r.version
 	rel := GitHubRelease{Tag: tag, Prerelease: pre, HTMLURL: "https://github.com/devXpro/backpocket/releases/tag/" + tag}
 	for name, b := range map[string][]byte{BinaryAsset: r.binary, LauncherAsset: r.launcher, ManifestAsset: r.manifest, SignatureAsset: r.sig} {
-		path := "/download/" + tag + "/" + name
-		g.files[path] = b
-		rel.Assets = append(rel.Assets, Asset{Name: name, Size: int64(len(b)), URL: g.srv.URL + path})
+		g.files[tag+"/"+name] = b
+		rel.Assets = append(rel.Assets, Asset{Name: name, Size: int64(len(b)), URL: g.srv.URL + webPath + "download/" + tag + "/" + name})
 	}
 	g.releases = append([]GitHubRelease{rel}, g.releases...)
 }
@@ -90,6 +120,33 @@ func (g *github) assetsServed() []string {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return slices.Clone(g.served)
+}
+
+// apiHits counts the requests to the REST API.
+func (g *github) apiHits() int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	n := 0
+	for _, p := range g.hits {
+		if p == apiPath {
+			n++
+		}
+	}
+	return n
+}
+
+// asked returns the paths asked for, except the CDN's.
+func (g *github) asked() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.hits)
+}
+
+// reset forgets what was asked and served.
+func (g *github) reset() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.served, g.hits = nil, nil
 }
 
 // router is the Backpocket folder of a router running 1.0.0, and its updater.
@@ -117,7 +174,8 @@ func newRouter(t *testing.T, g *github, key ed25519.PrivateKey, current string) 
 
 func (r *router) updater(g *github, key ed25519.PrivateKey, current string, client *http.Client) *Updater {
 	u := &Updater{
-		Dir: r.dir, API: g.srv.URL + "/repos/devXpro/backpocket", Client: client, Keys: []ed25519.PublicKey{pub(key)},
+		Dir: r.dir, API: g.srv.URL + "/repos/devXpro/backpocket", Web: g.srv.URL + "/devXpro/backpocket",
+		Client: client, Keys: []ed25519.PublicKey{pub(key)},
 		Current: current, Model: func() string { return "MU5250" }, Now: func() time.Time { return testNow },
 		Log: log.New(r.logs, "", 0),
 		Selftest: func(bin string) (string, error) { // the real one asks the binary; the fake reads "binary <version>"
@@ -181,6 +239,9 @@ func TestCheckOffersTheChannelsNewestAndDownloadsNothingBig(t *testing.T) {
 			t.Errorf("a check downloaded %s: only Install may (paid data)", path)
 		}
 	}
+	if g.apiHits() != 0 {
+		t.Errorf("stable asked the API %d times", g.apiHits())
+	}
 	beta2 := Beta
 	if _, err := r.u.SetSettings(&beta2, nil); err != nil {
 		t.Fatal(err)
@@ -188,8 +249,8 @@ func TestCheckOffersTheChannelsNewestAndDownloadsNothingBig(t *testing.T) {
 	if s := r.u.Status(); s.State != StateIdle || s.Available != nil {
 		t.Errorf("another channel must drop the offer: %+v", s)
 	}
-	if s := r.check(); s.State != StateAvailable || s.Available.Version != "1.1.0-beta.1" || !s.Available.Prerelease {
-		t.Errorf("beta: %+v", s)
+	if s := r.check(); s.State != StateAvailable || s.Available.Version != "1.1.0-beta.1" || !s.Available.Prerelease || g.apiHits() != 1 {
+		t.Errorf("beta: %+v, %d API requests", s, g.apiHits())
 	}
 	// Already on the newest, or newer (a beta on stable): nothing, never a downgrade.
 	for _, current := range []string{"1.1.0-beta.1", "1.2.0"} {
@@ -252,10 +313,10 @@ func TestInstallRefusesABadBuild(t *testing.T) {
 		edit   func(g *github, r *router)
 		reason string
 	}{
-		"tampered binary": {func(g *github, r *router) { g.files["/download/v1.0.1/"+BinaryAsset] = []byte("binary 1.0.X") }, "sha256"},
-		"longer binary":   {func(g *github, r *router) { g.files["/download/v1.0.1/"+BinaryAsset] = []byte("binary 1.0.1 and more") }, "larger"},
+		"tampered binary": {func(g *github, r *router) { g.files["v1.0.1/"+BinaryAsset] = []byte("binary 1.0.X") }, "sha256"},
+		"longer binary":   {func(g *github, r *router) { g.files["v1.0.1/"+BinaryAsset] = []byte("binary 1.0.1 and more") }, "larger"},
 		"shorter launcher": {func(g *github, r *router) {
-			g.files["/download/v1.0.1/"+LauncherAsset] = []byte("#!/bin/sh\n")
+			g.files["v1.0.1/"+LauncherAsset] = []byte("#!/bin/sh\n")
 		}, "bytes"},
 		"does not run": {func(g *github, r *router) {
 			r.u.Selftest = func(string) (string, error) { return "", errors.New("exec format error") }
@@ -267,7 +328,7 @@ func TestInstallRefusesABadBuild(t *testing.T) {
 			r.u.Syntax = func(string) error { return errors.New("syntax error: unexpected fi") }
 		}, "does not parse"},
 		"no space":      {func(g *github, r *router) { r.free = 100 }, "not enough space"},
-		"manifest gone": {func(g *github, r *router) { delete(g.files, "/download/v1.0.1/"+ManifestAsset) }, "404"},
+		"manifest gone": {func(g *github, r *router) { delete(g.files, "v1.0.1/"+ManifestAsset) }, "404"},
 	} {
 		g := newGitHub(t)
 		g.publish(makeRelease(t, key, "1.0.1", nil), false)
@@ -306,32 +367,134 @@ func TestCheckFailures(t *testing.T) {
 	if s := r.check(); s.State != StateFailed || !strings.Contains(s.Reason, "does not run on this router") {
 		t.Errorf("another model: %+v", s)
 	}
-	g.limited = true
-	if s := r.check(); s.State != StateFailed || !strings.Contains(s.Reason, "request limit") {
-		t.Errorf("rate limit: %+v", s)
-	}
-	g.limited = false
-	g.releases = nil
+	g.releases = nil // no release at all: the latest link answers 404, which is nothing to install, not a failure
 	if s := r.check(); s.State != StateIdle || s.Reason != "" {
 		t.Errorf("nothing released: %+v", s)
+	}
+	// A latest release without its signature is skipped, as the API path skips an incomplete release.
+	g.publish(makeRelease(t, key, "1.0.3", nil), false)
+	delete(g.files, "v1.0.3/"+SignatureAsset)
+	if s := r.check(); s.State != StateIdle || s.Available != nil {
+		t.Errorf("no signature: %+v", s)
 	}
 }
 
 func TestRefusesARedirectToPlainHTTP(t *testing.T) {
 	key := newKey(t)
-	g := newGitHub(t)
-	g.publish(makeRelease(t, key, "1.0.1", nil), false)
 	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "x") }))
 	defer plain.Close()
-	g.releases[0].Assets[0].URL = plain.URL // http
-	for i, a := range g.releases[0].Assets {
-		if a.Name == ManifestAsset {
-			g.releases[0].Assets[i].URL = plain.URL + "/manifest.json"
+
+	// Stable: the latest link redirects to plain http.
+	g := newGitHub(t)
+	g.publish(makeRelease(t, key, "1.0.1", nil), false)
+	g.plain = plain.URL
+	r := newRouter(t, g, key, "1.0.0")
+	if s := r.check(); s.State != StateFailed || !strings.Contains(s.Reason, "refusing a redirect to http") {
+		t.Errorf("stable, a plain http redirect: %+v", s)
+	}
+
+	// Beta: the API names plain http asset links.
+	g2 := newGitHub(t)
+	g2.publish(makeRelease(t, key, "1.1.0-beta.1", nil), true)
+	for i := range g2.releases[0].Assets {
+		g2.releases[0].Assets[i].URL = plain.URL + "/" + g2.releases[0].Assets[i].Name
+	}
+	r2 := newRouter(t, g2, key, "1.0.0")
+	beta := Beta
+	if _, err := r2.u.SetSettings(&beta, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s := r2.check(); s.State != StateFailed {
+		t.Errorf("beta, a plain http asset: %+v", s)
+	}
+}
+
+// Stable never asks the API: many routers behind one carrier address share
+// its 60 requests an hour. The download links are outside that quota.
+func TestStableUsesTheDownloadLinksNotTheAPI(t *testing.T) {
+	key := newKey(t)
+	g := newGitHub(t)
+	g.publish(makeRelease(t, key, "1.0.1", nil), false)
+	g.publish(makeRelease(t, key, "1.1.0-beta.1", func(m *Manifest) { m.Channel = Beta }), true) // never "latest"
+	g.limited = true                                                                             // the API is used up
+	r := newRouter(t, g, key, "1.0.0")
+	s := r.check()
+	if s.State != StateAvailable || s.Available.Version != "1.0.1" || s.Available.Prerelease || g.apiHits() != 0 {
+		t.Fatalf("stable: %+v %+v, %d API requests", s, s.Available, g.apiHits())
+	}
+	// The manifest through the latest link, its signature from the release the manifest names.
+	if got, want := g.asked(), []string{webPath + "latest/download/" + ManifestAsset, webPath + "download/v1.0.1/" + ManifestAsset,
+		webPath + "download/v1.0.1/" + SignatureAsset}; !slices.Equal(got, want) {
+		t.Errorf("asked %q, want %q", got, want)
+	}
+	if got := g.assetsServed(); !slices.Equal(got, []string{"v1.0.1/" + ManifestAsset, "v1.0.1/" + SignatureAsset}) {
+		t.Errorf("served %q", got)
+	}
+	// Install downloads the files from the release's own links, with every check.
+	g.reset()
+	if err := r.u.Install("1.0.1"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-r.exits:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("no restart into 1.0.1: %+v\n%s", r.u.Status(), r.logs)
+	}
+	for _, name := range []string{ManifestAsset, SignatureAsset, BinaryAsset, LauncherAsset} {
+		if !slices.Contains(g.assetsServed(), "v1.0.1/"+name) {
+			t.Errorf("install did not fetch %s from v1.0.1: %q", name, g.assetsServed())
 		}
 	}
+	if g.apiHits() != 0 || r.file(layout.PendingUpdate) != "from=1.0.0 to=1.0.1\n" {
+		t.Errorf("install: %d API requests, pending-update %q", g.apiHits(), r.file(layout.PendingUpdate))
+	}
+
+	// An up-to-date router reads only the latest manifest: no signature, nothing else.
+	r2 := newRouter(t, g, key, "1.0.1")
+	g.reset()
+	if s := r2.check(); s.State != StateIdle || !slices.Equal(g.assetsServed(), []string{"v1.0.1/" + ManifestAsset}) {
+		t.Errorf("up to date: %+v, served %q", s, g.assetsServed())
+	}
+}
+
+// Beta needs the API to see pre-releases. When its request limit is reached
+// the check takes the stable path for that time instead of failing.
+func TestBetaFallsBackToStableOnTheRequestLimit(t *testing.T) {
+	key := newKey(t)
+	g := newGitHub(t)
+	g.publish(makeRelease(t, key, "1.0.1", nil), false)
+	g.publish(makeRelease(t, key, "1.1.0-beta.1", func(m *Manifest) { m.Channel = Beta }), true)
 	r := newRouter(t, g, key, "1.0.0")
-	if s := r.check(); s.State != StateFailed {
-		t.Errorf("a plain http asset: %+v", s)
+	beta := Beta
+	if _, err := r.u.SetSettings(&beta, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s := r.check(); s.State != StateAvailable || s.Available.Version != "1.1.0-beta.1" || !s.Available.Prerelease || g.apiHits() != 1 {
+		t.Fatalf("beta through the API: %+v, %d API requests", s, g.apiHits())
+	}
+
+	g.limited = true
+	g.reset()
+	s := r.check()
+	if s.State != StateAvailable || s.Available.Version != "1.0.1" || s.Reason != "" || g.apiHits() != 1 {
+		t.Errorf("rate limit: %+v %+v, %d API requests", s, s.Available, g.apiHits())
+	}
+	if !strings.Contains(r.logs.String(), "request limit") || !strings.Contains(r.logs.String(), "latest stable release instead") {
+		t.Errorf("the fallback must be logged:\n%s", r.logs)
+	}
+	// On a beta newer than the latest stable the fallback finds nothing: never a downgrade.
+	r2 := newRouter(t, g, key, "1.1.0-beta.1")
+	if _, err := r2.u.SetSettings(&beta, nil); err != nil {
+		t.Fatal(err)
+	}
+	if s := r2.check(); s.State != StateIdle || s.Reason != "" {
+		t.Errorf("rate limit on the newest beta: %+v", s)
+	}
+	// Any other API failure is a failure: only the request limit falls back.
+	g.limited, g.broken = false, true
+	g.reset()
+	if s := r.check(); s.State != StateFailed || !strings.Contains(s.Reason, "500") || slices.Contains(g.asked(), webPath+"latest/download/"+ManifestAsset) {
+		t.Errorf("an API error: %+v, asked %q", s, g.asked())
 	}
 }
 

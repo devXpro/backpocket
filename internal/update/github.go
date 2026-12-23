@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,8 +11,16 @@ import (
 	"time"
 )
 
-// DefaultAPI is the GitHub REST endpoint of Backpocket's repository.
-const DefaultAPI = "https://api.github.com/repos/devXpro/backpocket"
+// Backpocket's repository: the REST API (beta checks) and the web address
+// whose download links serve release assets outside the API's quota.
+const (
+	DefaultAPI = "https://api.github.com/repos/devXpro/backpocket"
+	DefaultWeb = "https://github.com/devXpro/backpocket"
+)
+
+// errNotFound is a 404: on a download link, a release or an asset that is
+// not there.
+var errNotFound = errors.New("404 Not Found")
 
 // GitHubRelease is a release as the GitHub REST API lists it.
 type GitHubRelease struct {
@@ -124,6 +133,9 @@ func (u *Updater) do(ctx context.Context, url string, api bool) (*http.Response,
 			reset = time.Unix(s, 0)
 		}
 		return nil, RateLimitError{Reset: reset}
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("%s: %w", url, errNotFound)
 	}
 	return nil, fmt.Errorf("%s: %s", url, resp.Status)
 }

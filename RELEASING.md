@@ -13,9 +13,18 @@ it is given `--publish`.
 | `manifest.json` | version, channel, date (the commit's), commit, supported models (`MU5250`), notes URL, and each file's name, sha256 and size |
 | `manifest.json.sig` | base64 ed25519 signatures over the manifest's exact bytes, one per line |
 
-- **Channels.** A router on `stable` takes the newest release that is not a pre-release; on `beta`, the newest of all.
-  "Newest" is by version, never by date, and a router never goes back to an older version. The channel is set on the
-  page (System) and kept in `/data/backpocket/channel`.
+- **Channels.** A router on `stable` takes the release GitHub marks **Latest** (by default the newest release that is
+  not a pre-release); on `beta`, the newest release of all, by version. A router never goes back to an older version.
+  The channel is set on the page (System) and kept in `/data/backpocket/channel`.
+- **How a router asks.** Stable never uses GitHub's API: the router reads
+  `https://github.com/devXpro/backpocket/releases/latest/download/manifest.json`, then the signature and, on Install,
+  the files from `https://github.com/devXpro/backpocket/releases/download/v<version>/<name>`. These links redirect to
+  the release CDN, which is outside the API's quota of 60 requests an hour per IP address (behind a carrier's NAT
+  many routers share one address). Beta lists the releases through the API, the only way to see pre-releases; when
+  that quota is used up, the check takes the stable path for that time instead.
+- **Keep Latest a Backpocket release.** The release GitHub marks Latest must carry the four assets: a stable router
+  reads nothing else. Anything else published here (a Backpocket Setup build, say) goes into a Backpocket release or is
+  published with `--latest=false`.
 - **What a router does:** it checks once a day (and when the owner presses Check for Updates), downloads only the
   manifest and its signature, verifies them against the public keys built into the binary it runs
   (`internal/update/keys.go`), and shows the size. Only Install (or auto-install, off by default) downloads the files;
@@ -104,8 +113,9 @@ Setup.
 
 ## Notes
 
-- Checks use GitHub's REST API without a token: 60 requests an hour per IP address. Behind a carrier's NAT the quota is
-  shared; a router that hits it says so and tries again an hour later.
+- Checks need no token. Stable checks use only the download links; beta checks use the REST API (60 requests an hour
+  per IP address, shared behind a carrier's NAT) and fall back to the stable path when that quota is used up, so a
+  beta router then sees the latest stable release until its next check.
 - `start.sh` is swapped together with the binary, but the running launcher keeps its old copy until the next boot.
   Keep the launcher's protocol (`internal/layout`: `pending-update`, `rolled-back`, `stopped`, `failed-boots`, `STOP`,
   `DISABLE`) compatible between releases.
