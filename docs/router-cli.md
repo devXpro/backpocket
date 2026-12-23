@@ -212,6 +212,10 @@ What Backpocket Setup does with these commands (for reference; the installer own
   admin password, API.md); without one, Backpocket 1.0 answers `401 login_required` and older builds `404`.
   Before the router is rebooted, `backpocket version` over adb says the same.
 - **Payload names:** the release asset is `backpocket-linux-arm64`; on the router it is `/data/backpocket/backpocket`.
+- **Placing files:** `/tmp` and `/data` are different filesystems, so `mv /tmp/... /data/...` copies into the
+  target path. Over an install that may be running, copy to a temporary name in `/data/backpocket` first
+  (`backpocket.new`), then `mv` it over the real name: a rename on the same filesystem never touches the running
+  binary or the launcher a shell is reading.
 - **Repair** (a firmware update removed the hook): `selfcheck`, `hook install`, reboot.
 - **Remove:** `uninstall`, reboot.
 
