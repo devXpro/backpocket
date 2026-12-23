@@ -122,10 +122,10 @@ func (e *Engine) install(ctx context.Context, kind string, r *Router, t Target) 
 	if err != nil {
 		return fail("err.usb_lost", err)
 	}
-	legacy, err := s.exists(ctx, legacyDir)
-	if err != nil {
-		return fail("err.usb_lost", err)
-	}
+	// The old /data/homenet install moves over, unless a Backpocket daemon
+	// already runs from /data/backpocket: migrate refuses then
+	// (backpocket_running), and hook install still drops the old hook line.
+	legacy := sc.Installs.Homenet.Present && !sc.Installs.Backpocket.Running
 	auto := s.autoUpdates(ctx)
 	want := e.cfg.Payload.Version
 	copyFiles := current == "" || compareVersions(current, want) < 0
@@ -157,19 +157,22 @@ func (e *Engine) install(ctx context.Context, kind string, r *Router, t Target) 
 		if _, err := s.must(ctx, "mkdir -p "+installDir); err != nil {
 			return err
 		}
-		if copyFiles {
-			if _, err := s.must(ctx, "mv "+stageBin+" "+installBin); err != nil {
-				return err
-			}
-			if _, err := s.must(ctx, "mv "+stageStart+" "+installDir+"/start.sh"); err != nil {
-				return err
-			}
-			bin = installBin
+		if !copyFiles {
+			return nil
 		}
-		// A launcher that gave up (crash or boot guard) or was told to stop
-		// starts again after this.
-		_, err := s.must(ctx, "rm -f "+installDir+"/DISABLE "+installDir+"/STOP")
-		return err
+		// /tmp and /data are different filesystems: copy under a temporary
+		// name next to the target, then rename over it. A rename never
+		// touches a running binary or a launcher a shell is reading.
+		for _, f := range [][2]string{{stageBin, installBin}, {stageStart, installDir + "/start.sh"}} {
+			if _, err := s.must(ctx, "mv "+f[0]+" "+f[1]+".new"); err != nil {
+				return err
+			}
+			if _, err := s.must(ctx, "mv "+f[1]+".new "+f[1]); err != nil {
+				return err
+			}
+		}
+		bin = installBin
+		return nil
 	})
 	if err != nil {
 		return fail("err.files", err)

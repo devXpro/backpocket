@@ -62,9 +62,9 @@ func main() {
 	case "permission":
 		w.NoPermission = true
 	case "problems":
-		w.Problems = []string{"low_space", "rc_local_readonly"}
+		w.Problems = []string{"low_space", "rclocal_readonly"}
 	case "conflicts":
-		w.Conflicts = []string{"OpenU60 agent in /data/openu60", "dropbear on port 2222"}
+		w.Conflicts = []string{"openu60", "dropbear"}
 	case "lockout":
 		w.FailsLeft = 2
 	case "notback":

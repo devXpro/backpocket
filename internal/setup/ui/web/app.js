@@ -302,7 +302,10 @@
 
     conflicts: (s) => ({
       head: hero('alert', 'warn', T('conflicts.title'), T('conflicts.body')),
-      body: `<ul class="plain">${((s.data && s.data.conflicts) || []).map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`,
+      body: `<ul class="plain">${((s.data && s.data.conflicts) || []).map((c) => {
+        const key = 'conflict.' + c;
+        return `<li>${esc((dict[key] ?? en[key]) ? t(key) : c)}</li>`;
+      }).join('')}</ul>`,
       actions: btn('continue', T('conflicts.continue'), 'warn') + btn('home', T('conflicts.stop'), 'secondary'),
     }),
 

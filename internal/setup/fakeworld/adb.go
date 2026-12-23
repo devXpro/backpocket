@@ -314,23 +314,29 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 		if bytes.Contains(content, []byte("selftest-fail")) {
 			return "exec format error\n", 126, nil
 		}
-		return "", 0, nil
+		return jsonOut(map[string]any{"ok": true, "version": version, "commit": "abc1234", "arch": "arm64"}), 0, nil
 	case "version":
 		return jsonOut(map[string]string{"version": version, "commit": "abc1234"}), 0, nil
 	case "selfcheck":
 		problems := append([]string{}, w.Problems...)
 		conflicts := append([]string{}, w.Conflicts...)
+		bpVersion := ""
+		if b, ok := w.Files["/data/backpocket/backpocket"]; ok {
+			bpVersion = stubVersion(b)
+		}
 		return jsonOut(map[string]any{
-			"model": w.Model, "firmware": w.Firmware, "supported": w.Model == "MU5250", "data_free_mb": 812,
-			"rc_local":  map[string]any{"present": true, "writable": true, "hook": w.Hook},
+			"model": w.Model, "firmware": "BD_" + strings.ReplaceAll(w.Firmware, "_", ""),
+			"supported": w.Model == "MU5250", "data_free_mb": 812,
+			"tools":    map[string]bool{"tc": true, "iw": true, "ip": true, "ubus": true, "ifb": true},
+			"rc_local": map[string]any{"present": true, "writable": true, "hook": hookState(w.Hook), "legacy_hook": w.Hook == "legacy"},
+			"installs": map[string]any{
+				"homenet":    map[string]any{"present": w.exists("/data/homenet"), "version": "", "running": w.BP == BPLegacy, "disabled": false},
+				"backpocket": map[string]any{"present": w.exists("/data/backpocket"), "version": bpVersion, "running": w.backpocketRunning(), "disabled": w.exists("/data/backpocket/DISABLE")},
+			},
 			"conflicts": conflicts, "problems": problems,
 		}), 0, nil
 	case "hook status":
-		h := w.Hook
-		if h != "installed" {
-			h = "absent"
-		}
-		return jsonOut(map[string]any{"hook": h, "changed": false}), 0, nil
+		return jsonOut(map[string]any{"hook": hookState(w.Hook), "changed": false}), 0, nil
 	case "hook install":
 		if !w.exists("/data/backpocket") {
 			return fail("no_install", "/data/backpocket is missing")
@@ -338,6 +344,13 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 		changed := w.Hook != "installed"
 		w.Hook = "installed"
 		w.Files["/data/backpocket/rc.local.bak"] = w.Files["/etc/rc.local"]
+		// Installing the hook lifts the boot guard and a stop.
+		for _, name := range []string{"DISABLE", "STOP", "failed-boots"} {
+			if _, ok := w.Files["/data/backpocket/"+name]; ok {
+				delete(w.Files, "/data/backpocket/"+name)
+				changed = true
+			}
+		}
 		return jsonOut(map[string]any{"hook": "installed", "changed": changed}), 0, nil
 	case "hook remove":
 		changed := w.Hook != "absent"
@@ -346,6 +359,9 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 	case "migrate":
 		if !w.exists("/data/homenet") {
 			return jsonOut(map[string]any{"migrated": false, "items": []string{}}), 0, nil
+		}
+		if w.backpocketRunning() {
+			return fail("backpocket_running", "a Backpocket daemon runs from /data/backpocket")
 		}
 		var items []string
 		for p, b := range w.Files {
@@ -376,7 +392,7 @@ func (w *World) backpocket(content []byte, args []string) (string, int, func()) 
 		}
 		return jsonOut(map[string]any{"removed": removed}), 0, nil
 	}
-	return fail("usage", "unknown command")
+	return jsonOut(map[string]string{"error": "usage", "message": "unknown command"}), 2, nil
 }
 
 // Status is a short summary for test failure messages.
@@ -385,4 +401,17 @@ func (w *World) Status() string {
 	defer w.Unlock()
 	return "usb=" + w.USBMode + " hook=" + w.Hook + " bp=" + w.BP + " rebooted=" + strconv.Itoa(w.Rebooted) +
 		" autoupdate=" + w.AutoUpdate + " at=" + time.Now().Format("15:04:05.000")
+}
+
+// hookState is rc.local's hook as the commands report it.
+func hookState(h string) string {
+	if h == "installed" {
+		return "installed"
+	}
+	return "absent"
+}
+
+// backpocketRunning: a current daemon serves from /data/backpocket.
+func (w *World) backpocketRunning() bool {
+	return w.BP == BPCurrent && w.exists("/data/backpocket/backpocket")
 }

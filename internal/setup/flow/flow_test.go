@@ -374,7 +374,7 @@ func TestSelfcheckProblemStops(t *testing.T) {
 
 func TestConflicts(t *testing.T) {
 	t.Run("go on", func(t *testing.T) {
-		h := newHarness(t, func(w *fakeworld.World) { w.Conflicts = []string{"OpenU60 agent in /data/openu60"} })
+		h := newHarness(t, func(w *fakeworld.World) { w.Conflicts = []string{"openu60"} })
 		h.connect("install")
 		c := h.expect("conflicts")
 		if got, _ := c.Data["conflicts"].([]string); len(got) != 1 {
@@ -385,7 +385,7 @@ func TestConflicts(t *testing.T) {
 		h.expect("done")
 	})
 	t.Run("stop", func(t *testing.T) {
-		h := newHarness(t, func(w *fakeworld.World) { w.Conflicts = []string{"dropbear on 2222"} })
+		h := newHarness(t, func(w *fakeworld.World) { w.Conflicts = []string{"dropbear"} })
 		h.connect("install")
 		h.answer(h.expect("conflicts"), "home")
 		h.expect("home")
@@ -536,4 +536,27 @@ func TestStaleAnswersIgnored(t *testing.T) {
 		t.Fatal("a second answer to one screen was taken")
 	}
 	h.expect("password")
+}
+
+// A current Backpocket runs and an old /data/homenet is still there: migrate
+// would refuse (backpocket_running), so Setup leaves it and only updates.
+func TestUpdateWithLeftoverHomenet(t *testing.T) {
+	h := newHarness(t, func(w *fakeworld.World) {
+		w.InstallCurrent("0.0.0-alpha", true)
+		w.Files["/data/homenet/state.json"] = []byte(`{"enabled": false}`)
+	})
+	h.answer(h.expect("home"), "update")
+	h.answer(h.expect("password"), "submit", withPassword(password))
+	h.answer(h.expect("cable"), "continue")
+	ready := h.expect("ready")
+	if ready.Data["migrate"] != false || ready.Data["copy"] != true {
+		t.Fatalf("plan %v", ready.Data)
+	}
+	h.answer(ready, "install", withOption("autoUpdatesOff", true))
+	h.expect("done")
+	for _, p := range h.w.Paths() {
+		if strings.HasSuffix(p, ".new") {
+			t.Fatalf("temporary file left: %s", p)
+		}
+	}
 }

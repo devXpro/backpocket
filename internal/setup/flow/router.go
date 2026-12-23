@@ -161,6 +161,15 @@ func (s *session) stage(ctx context.Context) error {
 type selfcheck struct {
 	Problems  []string          `json:"problems"`
 	Conflicts []json.RawMessage `json:"conflicts"`
+	Installs  struct {
+		Homenet    install `json:"homenet"`
+		Backpocket install `json:"backpocket"`
+	} `json:"installs"`
+}
+
+type install struct {
+	Present bool `json:"present"`
+	Running bool `json:"running"`
 }
 
 // conflictNames turns the conflicts into short texts: strings as they are,

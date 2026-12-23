@@ -19,7 +19,8 @@ const IssueURL = "https://github.com/devXpro/backpocket/issues/new"
 // sessions or state.
 func diagFile(name string) bool {
 	switch name {
-	case "DISABLE", "STOP", "channel":
+	case "DISABLE", "STOP", "channel", "auto-install", "failed-boots", "pending-update", "rolled-back", "stopped",
+		"update.json":
 		return true
 	}
 	for _, suffix := range []string{".log", ".log.1", ".log.old", ".reason"} {

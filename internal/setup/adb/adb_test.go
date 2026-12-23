@@ -25,9 +25,12 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-func fakeTool(t *testing.T) (*fakeworld.World, adb.Tool) {
+func fakeTool(t *testing.T, setup func(*fakeworld.World)) (*fakeworld.World, adb.Tool) {
 	t.Helper()
 	w := fakeworld.New()
+	if setup != nil {
+		setup(w)
+	}
 	w.Start()
 	t.Cleanup(w.Close)
 	exe, err := os.Executable()
@@ -115,9 +118,8 @@ func TestPinsLookSane(t *testing.T) {
 }
 
 func TestShellAndPush(t *testing.T) {
-	w, tool := fakeTool(t)
+	w, tool := fakeTool(t, func(w *fakeworld.World) { w.USBMode = "debug" })
 	ctx := context.Background()
-	w.USBMode = "debug"
 	devs, err := tool.Devices(ctx)
 	if err != nil || len(devs) != 1 || devs[0].Serial != fakeworld.Serial || devs[0].State != "device" {
 		t.Fatalf("devices %+v %v", devs, err)
@@ -154,8 +156,7 @@ func TestQuote(t *testing.T) {
 func TestWaitForRouter(t *testing.T) {
 	ctx := context.Background()
 	t.Run("data cable", func(t *testing.T) {
-		w, tool := fakeTool(t)
-		w.OtherDevices = []string{"PHONE1"}
+		w, tool := fakeTool(t, func(w *fakeworld.World) { w.OtherDevices = []string{"PHONE1"} })
 		before, err := tool.Snapshot(ctx)
 		if err != nil {
 			t.Fatal(err)
@@ -171,17 +172,13 @@ func TestWaitForRouter(t *testing.T) {
 		}
 	})
 	t.Run("charge-only cable", func(t *testing.T) {
-		w, tool := fakeTool(t)
-		w.DataCable = false
-		w.USBMode = "debug"
+		_, tool := fakeTool(t, func(w *fakeworld.World) { w.DataCable, w.USBMode = false, "debug" })
 		if _, err := tool.WaitForRouter(ctx, nil, 300*time.Millisecond, 20*time.Millisecond); !errors.Is(err, adb.ErrNoDevice) {
 			t.Fatalf("charge-only: %v", err)
 		}
 	})
 	t.Run("no permission", func(t *testing.T) {
-		w, tool := fakeTool(t)
-		w.NoPermission = true
-		w.USBMode = "debug"
+		_, tool := fakeTool(t, func(w *fakeworld.World) { w.NoPermission, w.USBMode = true, "debug" })
 		if _, err := tool.WaitForRouter(ctx, nil, 300*time.Millisecond, 20*time.Millisecond); !errors.Is(err, adb.ErrNoPermission) {
 			t.Fatalf("permission: %v", err)
 		}

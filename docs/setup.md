@@ -29,21 +29,25 @@ the router's own features: the admin login, the stock USB debugging (ADB) call, 
 7. **Checks before any write:** the payload goes to `/tmp/backpocket-setup/` (`adb push`, `chmod 755`, sha256 on the
    router when `sha256sum` exists), then `backpocket selftest` and `backpocket selfcheck`. Any `problems` stop here;
    `conflicts` are shown and the user decides.
-8. **Plan:** what is there now (`/data/backpocket/backpocket version`, `/data/homenet`, the Automatic Updates
-   setting). Files are copied unless the installed version is the same or newer (then it is a repair: hook only).
-9. **Install:** `mkdir -p /data/backpocket`, `mv` the two files, `rm -f DISABLE STOP`; `backpocket migrate` when
-   `/data/homenet` exists; `backpocket hook install`; when ticked (default) and on, Automatic Updates off with the
-   stock call `ubus call zwrt_zte_dm set_update_mode '{"dm_update_mode":"0"}'` and a read-back; `rm -rf
-   /tmp/backpocket-setup`.
+8. **Plan:** what is there now (`/data/backpocket/backpocket version`, `selfcheck`'s `installs`, the Automatic
+   Updates setting). Files are copied unless the installed version is the same or newer (then it is a repair: hook
+   only). The old `/data/homenet` is migrated when it is there and no Backpocket daemon runs from `/data/backpocket`
+   (`migrate` would refuse with `backpocket_running`; `hook install` still drops the old hook line).
+9. **Install:** `mkdir -p /data/backpocket`; each file goes `mv /tmp/... /data/backpocket/<name>.new` (a copy:
+   different filesystems), then `mv <name>.new <name>` (a rename that never touches a running binary or launcher);
+   `backpocket migrate` when planned; `backpocket hook install` (it also clears `DISABLE`, `STOP` and `failed-boots`,
+   which lifts the boot guard); when ticked (default) and on, Automatic Updates off with the stock call
+   `ubus call zwrt_zte_dm set_update_mode '{"dm_update_mode":"0"}'` and a read-back; `rm -rf /tmp/backpocket-setup`.
 10. **Restart** with the stock web's call `ubus call zwrt_mc.device.manager device_reboot '{"moduleName":"web"}'`
     (it also puts the USB port back to normal), wait for the router to go down and come back, then sign in to
     `:9191` with the same password and check that `/api/v1/system` reports the version just installed.
 
 **Remove** runs the payload's `backpocket uninstall` from `/tmp`, restarts the router, and checks that nothing
 answers on `:9191` for 90 s. **Collect diagnostics** saves a zip in Downloads: `selfcheck`, `hook status`, the
-installed version, folder listings, and the logs and launcher reason files (`*.log`, `*.reason`, `DISABLE`, `STOP`,
-`channel`) of `/data/backpocket` and `/data/homenet`, with passwords, tokens, keys, salts, long hex strings and the
-VPN endpoint removed. It changes nothing on the router but the USB mode, which it puts back.
+installed version, folder listings, and the logs and launcher files of `/data/backpocket` and `/data/homenet`
+(`*.log`, `*.reason`, `DISABLE`, `STOP`, `failed-boots`, `pending-update`, `rolled-back`, `stopped`, `channel`,
+`auto-install`, `update.json`), with passwords, tokens, keys, salts, long hex strings and the VPN endpoint removed.
+Profiles, sessions and state never go in. It changes nothing on the router but the USB mode, which it puts back.
 
 Every way out before the restart (cancel, a problem, an error) removes `/tmp/backpocket-setup` and puts the USB
 port back with `zwrt_bsp.usb set {"mode":"rndis"}` (over the network, or over adb if the network is gone), then ends
@@ -59,20 +63,20 @@ the admin session.
 
 ### The router commands it relies on
 
-From CORE-BRIEF task 5, as `adb shell` commands. Setup appends `; printf '\n__BP_EXIT=%s\n' $?` to every command,
-because the router's adbd may not pass exit codes back.
+From `docs/router-cli.md` (CORE-BRIEF task 5), as `adb shell` commands. Setup appends
+`; printf '\n__BP_EXIT=%s\n' $?` to every command, because the router's adbd may not pass exit codes back.
 
 | Command | What Setup reads |
 |---|---|
-| `backpocket selftest` | exit 0 |
-| `backpocket selfcheck` | `problems` (list of codes), `conflicts` (strings, or objects with `name`/`id`/`path`/`message`); the rest goes into diagnostics as is |
+| `backpocket selftest` | exit 0 (any other code: does not run here) |
+| `backpocket selfcheck` | `problems`, `conflicts` (codes: the page names the known ones, shows others as they are), `installs.homenet.present`, `installs.backpocket.running`; all of it goes into diagnostics |
 | `backpocket version` | `version` |
 | `backpocket hook install` / `status` | `hook` = `installed` |
-| `backpocket migrate` | exit 0 (`migrated`, `items` are not needed) |
+| `backpocket migrate` | exit 0 |
 | `backpocket uninstall` | exit 0, `removed` |
 
-Errors: a non-zero exit with `{"error": "...", "message": "..."}` is shown in the error's details. JSON may be on one
-line or several.
+Errors: exit 1 (2 for usage) with `{"error": "<code>", "message": "..."}`, shown in the error's details. Setup reads the
+one JSON line from the first `{`.
 
 ## The program
 
