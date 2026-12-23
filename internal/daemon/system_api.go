@@ -101,7 +101,7 @@ func (d *Daemon) installUpdate(w http.ResponseWriter, r *http.Request) {
 		updateError(w, err)
 		return
 	}
-	d.Log.Printf("update: install of %s started from %s", d.System.Updater.Status().Available.Version, r.RemoteAddr)
+	d.Log.Printf("update: install started from %s", r.RemoteAddr)
 	writeJSON(w, http.StatusAccepted, d.systemView())
 }
 

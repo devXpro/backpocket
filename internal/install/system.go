@@ -190,7 +190,8 @@ func (s System) running(dir, bin string) bool {
 // caller has already written the file that keeps the launcher from starting
 // the daemon again (STOP or the old DISABLE). The launcher goes first, so it
 // cannot restart the daemon; the daemon gets SIGTERM, a graceful stop, and
-// SIGKILL only if it is still there after 15 s.
+// SIGKILL only if it is still there after 30 s (with STOP the daemon first
+// undoes its changes, which waits for its loops).
 func (s System) stopInstall(dir, bin string) error {
 	for _, pid := range s.pids(isLauncher(filepath.Join(dir, layout.Launcher))) {
 		s.logf("stopping launcher %d (%s)", pid, dir)
@@ -201,7 +202,7 @@ func (s System) stopInstall(dir, bin string) error {
 		s.logf("stopping daemon %d (%s)", pid, dir)
 		_ = s.Signal(pid, syscall.SIGTERM)
 	}
-	if s.waitGone(pids, 15*time.Second) {
+	if s.waitGone(pids, 30*time.Second) {
 		return nil
 	}
 	for _, pid := range pids {

@@ -155,6 +155,13 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 	logger := log.New(os.Stderr, "backpocket: ", log.LstdFlags)
 	version, commit := buildinfo.Get()
 	logger.Printf("Backpocket %s (%s) starting", version, commit)
+	// A start-up that hangs before the main loop below can end it ends here,
+	// so the launcher's guards count it.
+	hang := time.AfterFunc(startupLimit+30*time.Second, func() {
+		logger.Printf("start-up hangs, exiting")
+		os.Exit(3)
+	})
+	defer hang.Stop()
 	client, err := wgctrl.New()
 	if err != nil {
 		return err
@@ -239,6 +246,7 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 		case <-applied: // serving and the saved state applied: the start-up is over
 			applied = nil
 			deadline.Stop()
+			hang.Stop()
 			_ = os.Remove(filepath.Join(dir, layout.FailedBoots)) // this boot no longer counts as failed
 			updater.Started()                                     // confirms an update: no rollback from now on
 			logger.Printf("healthy: %s serves its page and its start-up is done", version)
@@ -255,6 +263,7 @@ func serve(cfg tunnel.Config, dir, profilePath, listen string, interval, stale t
 			running = false
 		}
 	}
+	hang.Stop() // the shutdown below may take its time (STOP waits for the loops)
 	close(stop)
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

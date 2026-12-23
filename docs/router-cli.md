@@ -145,7 +145,7 @@ after the new build is in `/data/backpocket` and before Backpocket's first start
 3. It stops the old install: `/data/homenet/DISABLE` (the old launcher checks it before every restart), SIGTERM to
    the old launcher, then SIGTERM to the old daemon (checked by its command line, `/data/homenet/homenet serve`).
    The old daemon saves its counters and leaves the tunnel as it is, so the VPN keeps working until the reboot.
-   A daemon still there after 15 s gets SIGKILL.
+   A daemon still there after 30 s gets SIGKILL.
 4. It copies the state, each file atomically with its own mode (keys stay `0600`, `profiles/` `0700`), and reads every
    copy back byte for byte. `items` lists what was copied: the profiles (`profiles/<id>.conf`), `profile.conf`,
    `profiles.json`, `state.json` (VPN on/off and the active profile), `sessions.json` (logins: the app stays signed
@@ -170,7 +170,7 @@ Leaves a stock router. The installer reboots afterwards.
 
 1. Stops Backpocket: `/data/backpocket/STOP` (the launcher ends instead of restarting), SIGTERM to the launcher, then
    SIGTERM to the daemon, which with `STOP` present undoes its changes on the way out (the tunnel with its kill
-   switch and firewall chains, the speed limits, the accelerator). SIGKILL after 15 s. An old `/data/homenet`
+   switch and firewall chains, the speed limits, the accelerator). SIGKILL after 30 s. An old `/data/homenet`
    install is stopped the same way, with its `DISABLE`.
 2. Undoes whatever a daemon left behind, in case none was running: removes the tunnel (`ip` rules 90 and 91 for IPv4
    and IPv6, table 100, `wg0`, the `HOMENET_*` chains; LAN connections are flushed when the tunnel was on), the speed
