@@ -8,14 +8,14 @@ time window and the router in hand, and only one agent may work on the router at
 
 | File | Size | sha256 |
 |---|---|---|
-| New `bin/homenet-linux-arm64` → `/data/homenet/homenet` | 7864504 bytes | `38da11be8a4cea2ccdb8a48be473139ccb1eac6cbac75859d0719593ee0f2801` |
+| New `bin/homenet-linux-arm64` → `/data/homenet/homenet` | 7864504 bytes | `ea2077c22b400dd44183c7f4c7f2ca017bda89f608c36453b462b4c9922d053f` |
 | `deploy/start.sh` → `/data/homenet/start.sh` | 1845 bytes | `ad35785ce85bd2656856c8a0adf0d6ba7f1f1dcf594d571ba53165b578f94bfa`: unchanged, already on the router, do not push |
 | Deployed binary now (rollback, the profiles build) | 7405752 bytes | `4317268d541f40bf37d4a55a28b3f275b946cd0a5a1e68818bc425cc6372d4b9` |
 
 - **Only the binary changes.** `start.sh` is the same file as since 2026-12-04; the new part needs no boot hook (it
   writes nothing at boot and its rules are rebuilt by the daemon).
 - Build: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o bin/homenet-linux-arm64
-  ./cmd/homenet` with go1.25.9 at commit `8ae3750` (branch `clients`); two clean builds give the same sha256.
+  ./cmd/homenet` with go1.25.9 at commit `0acbb1e` (branch `clients`); two clean builds give the same sha256.
   `go test ./...` passes and `golangci-lint run ./...` reports 0 issues. This branch adds no module; the growth
   (+459 KB over the profiles build) is the two new packages and the page.
 
@@ -79,7 +79,7 @@ device log, and compare with what the code expects. Stop and fix the code if one
 
 ## Deploy
 
-1. Build (or take the built binary) and check its sha256 is `38da11be…e0f2801`. Copy the binary as in `DEPLOY-PROFILES.md` steps 3-5 (only the binary:
+1. Build (or take the built binary) and check its sha256 is `ea2077c2…22d053f`. Copy the binary as in `DEPLOY-PROFILES.md` steps 3-5 (only the binary:
    `homenet.new`, sha256 check, `chmod 755`, `cp -p homenet homenet.prev` and check it is `4317268d…`, then `mv`).
 2. **Dry run first**: `adb exec-out touch /data/homenet/SHAPER_DRY_RUN`, then stop serve by its pid as in
    `DEPLOY-PROFILES.md` step 6; the launcher starts the new binary within 5 s.
