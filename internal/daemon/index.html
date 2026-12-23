@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="Home">
+<meta name="apple-mobile-web-app-title" content="Backpocket">
 <meta name="theme-color" content="#0b0d10">
-<title>Home network</title>
+<title>Backpocket</title>
 <style>
   :root { --bg:#0b0d10; --card:#14181d; --text:#e8edf2; --dim:#8b96a3; --on:#2ecc71; --wait:#f5a623; --off:#5a6573; --err:#ff5c5c; --line:#1f252c; --blue:#2b6cff; }
   * { box-sizing: border-box; }
@@ -70,16 +70,37 @@
   .buttons button { flex:1; }
   .cancel { margin-top:12px; padding:14px; border-radius:12px; border:1px solid #2a323b; background:none; color:var(--text); font-size:17px; }
   .warn { color:var(--wait); }
+  .section { width:100%; max-width:360px; margin:8px 0 18px; padding:0 4px; font-size:22px; font-weight:700; }
+  .section.later { margin-top:40px; }
+  #dlist { margin-top:8px; padding:0 16px; }
+  .dev { padding:12px 0; border-bottom:1px solid var(--line); }
+  .dev:last-child { border-bottom:none; }
+  .dev .top { display:flex; align-items:center; gap:12px; cursor:pointer; -webkit-tap-highlight-color:transparent; }
+  .dev .txt { flex:1; min-width:0; }
+  .dev .name { font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dev .sub { font-size:13px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .dev.off .name { color:var(--dim); }
+  .dev .speed { font-size:13px; color:var(--dim); text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; line-height:1.3; }
+  .dev .more { display:none; margin-top:10px; }
+  .dev.open .more { display:block; }
+  .dev .line { display:flex; justify-content:space-between; gap:12px; font-size:14px; padding:5px 0; }
+  .dev .line span:first-child { color:var(--dim); }
+  .dev .line span:last-child { font-variant-numeric:tabular-nums; text-align:right; }
+  .dev select { background:#0f1317; color:var(--text); border:1px solid #2a323b; border-radius:8px; padding:5px 6px; font-size:14px; }
+  .dev .act { margin-top:8px; background:none; border:1px solid #2a323b; color:var(--err); border-radius:10px; padding:6px 10px; font-size:14px; }
+  .dev .lim { color:var(--wait); }
+  #dnote { width:100%; max-width:360px; margin-top:8px; padding:0 4px; color:var(--wait); font-size:13px; }
 </style>
 </head>
 <body>
-  <h1>Home network</h1>
+  <h1>Backpocket</h1>
   <form id="login">
     <p>Sign in with the router's admin password.</p>
     <input id="pw" type="password" autocomplete="current-password" placeholder="Admin password" required>
     <button id="signin" type="submit">Sign in</button>
   </form>
   <div id="main">
+    <div class="section">VPN</div>
     <button class="ring" id="toggle" disabled><span class="big" id="big">…</span><span class="small" id="small">loading</span></button>
     <div class="state" id="state"></div>
     <div class="hint" id="hint"></div>
@@ -117,6 +138,12 @@
         <button type="button" class="cancel" id="pcancel">Cancel</button>
         <button type="button" class="primary" id="pnext">Preview</button>
       </div>
+    </div>
+
+    <div id="devices" hidden>
+      <div class="section later">Devices</div>
+      <div id="dnote"></div>
+      <div class="card" id="dlist"><div class="empty">Loading…</div></div>
     </div>
 
     <button class="logout" id="logout">Sign out</button>
@@ -372,13 +399,155 @@ $("pnext").addEventListener("click", async () => {
   }
 });
 
+// Devices: traffic per device, live speed and speed limits (GET /api/v1/clients).
+const steps = [0, 1000, 2000, 5000, 10000, 20000, 50000]; // kbit/s; 0 = No Limit
+let devices = null, devTimer = null, devBusy = false;
+const opened = new Set();
+function rate(bytesPerSecond) {
+  const b = bytesPerSecond * 8;
+  if (b < 1000) return "0 kbit/s";
+  if (b < 1e6) return Math.round(b / 1000) + " kbit/s";
+  if (b < 1e9) return (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " Mbit/s";
+  return (b / 1e9).toFixed(1) + " Gbit/s";
+}
+function kbps(k) { return k ? (k % 1000 ? (k / 1000).toFixed(1) : k / 1000) + " Mbit/s" : "No Limit"; }
+function amount(a) { return "↓ " + bytes(a.down) + "  ↑ " + bytes(a.up); }
+const bands = { "2.4g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz" };
+const paused = {
+  stock_limit: "Speed limits are paused: the router's own speed limit is on.",
+  power_saving: "Speed limits are paused: Power Saving is on.",
+  apply_failed: "Speed limits are off: the internet stopped after applying them. Change a limit to try again.",
+};
+Object.assign(messages, {
+  own_device: "This device can't be limited from here.",
+  limit_out_of_range: "This speed limit is out of range.",
+});
+
+async function loadDevices() {
+  if (document.visibilityState !== "visible" || $("main").style.display !== "flex") return;
+  try {
+    const r = await fetch("/api/v1/clients", { cache: "no-store" });
+    if (r.status === 401) { show("login"); return; }
+    if (r.status === 404) { $("devices").hidden = true; stopDevices(); return; }
+    if (!r.ok) return;
+    devices = await r.json();
+    $("devices").hidden = false;
+    renderDevices();
+    scheduleDevices((devices.interval_s || 2) * 1000);
+  } catch (e) {}
+}
+function scheduleDevices(ms) {
+  clearInterval(devTimer);
+  devTimer = setInterval(loadDevices, ms);
+}
+function stopDevices() { clearInterval(devTimer); devTimer = null; }
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") loadDevices(); else stopDevices();
+});
+
+function renderDevices() {
+  // Never rebuild under an open picker or a running request: iOS would close the picker.
+  const active = document.activeElement;
+  if (devBusy || (active && active.tagName === "SELECT" && $("dlist").contains(active))) return;
+  const l = devices.limits || {};
+  $("dnote").textContent = l.state === "paused" ? (paused[l.reason] || "Speed limits are paused.") : "";
+  const list = (devices.clients || []).slice().sort((a, b) =>
+    (b.month.down + b.month.up) - (a.month.down + a.month.up) || a.mac.localeCompare(b.mac));
+  const box = $("dlist");
+  box.replaceChildren();
+  if (!list.length) {
+    const e = document.createElement("div");
+    e.className = "empty";
+    e.textContent = "No devices yet.";
+    box.append(e);
+  }
+  for (const c of list) box.append(deviceRow(c));
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function line(label, value) {
+  const d = el("div", "line");
+  d.append(el("span", "", label), value instanceof Node ? value : el("span", "", value));
+  return d;
+}
+function limitSelect(c, dir) {
+  const s = document.createElement("select");
+  const cur = c.limit ? c.limit[dir + "_kbps"] : 0;
+  const values = steps.includes(cur) ? steps : steps.concat([cur]).sort((a, b) => a - b);
+  for (const v of values) {
+    const o = document.createElement("option");
+    o.value = v; o.textContent = kbps(v); o.selected = v === cur;
+    s.append(o);
+  }
+  s.addEventListener("change", () => setLimit(c, dir, Number(s.value), s));
+  return s;
+}
+function deviceRow(c) {
+  const row = el("div", "dev" + (c.online ? "" : " off") + (opened.has(c.mac) ? " open" : ""));
+  const top = el("div", "top");
+  const txt = el("div", "txt");
+  txt.append(el("div", "name", c.name || c.mac));
+  const limited = c.limit && (c.limit.down_kbps || c.limit.up_kbps);
+  const sub = c.online ? (bands[c.band] || c.iface) + (c.guest ? " · guest" : "") : "offline";
+  txt.append(el("div", "sub", sub), el("div", "sub", "Today " + bytes(c.today.down + c.today.up) + " · This Month " + bytes(c.month.down + c.month.up)));
+  const speed = el("div", "speed");
+  if (c.online && (c.down_bytes_per_s >= 1000 || c.up_bytes_per_s >= 1000)) {
+    speed.append(el("div", "", "↓ " + rate(c.down_bytes_per_s)), el("div", "", "↑ " + rate(c.up_bytes_per_s)));
+  }
+  if (limited) speed.append(el("div", "lim", "limited"));
+  top.append(txt, speed);
+  top.addEventListener("click", () => {
+    if (opened.has(c.mac)) opened.delete(c.mac); else opened.add(c.mac);
+    row.classList.toggle("open");
+  });
+  const more = el("div", "more");
+  if (c.name) more.append(line("MAC", c.mac));
+  more.append(line("Today", amount(c.today)), line("This Month", amount(c.month)));
+  more.append(line("Counting since", new Date(c.counting_since).toLocaleDateString()));
+  more.append(line("Download", limitSelect(c, "down")), line("Upload", limitSelect(c, "up")));
+  more.append(button("Reset Counter", "act", () => resetDevice(c)));
+  row.append(top, more);
+  return row;
+}
+
+async function setLimit(c, dir, value, select) {
+  const l = c.limit || { down_kbps: 0, up_kbps: 0 };
+  const body = { mac: c.mac, down_kbps: l.down_kbps || 0, up_kbps: l.up_kbps || 0 };
+  body[dir + "_kbps"] = value;
+  devBusy = true; select.disabled = true; select.blur();
+  try {
+    const r = await post("/api/v1/clients/limit", body);
+    if (r.status === 401) { show("login"); return; }
+    if (!r.ok) alert(await failure(r));
+  } catch (e) { alert("Request failed"); }
+  finally { devBusy = false; }
+  loadDevices();
+}
+
+async function resetDevice(c) {
+  if (!confirm("Reset Counter for “" + (c.name || c.mac) + "”? Today and This Month start again from zero.")) return;
+  devBusy = true;
+  try {
+    const r = await post("/api/v1/clients/reset", { mac: c.mac });
+    if (r.status === 401) { show("login"); return; }
+    if (!r.ok) alert(await failure(r));
+  } catch (e) { alert("Request failed"); }
+  finally { devBusy = false; }
+  loadDevices();
+}
+
 $("login").addEventListener("submit", async (ev) => {
   ev.preventDefault();
   $("signin").disabled = true; $("err").textContent = "";
   try {
     const r = await post("/api/v1/login", { password: $("pw").value });
     const v = await r.json();
-    if (r.ok) { $("pw").value = ""; await refresh(); loadProfiles(); }
+    if (r.ok) { $("pw").value = ""; await refresh(); loadProfiles(); loadDevices(); }
     else if (r.status === 429) $("err").textContent = "Too many attempts. Try again in " + v.retry_after_s + " s.";
     else $("err").textContent = r.status === 401 ? "Wrong password" : (v.error || "Sign-in failed");
   } catch (e) { $("err").textContent = "Router not reachable"; }
@@ -396,7 +565,7 @@ $("toggle").addEventListener("click", () => {
   setTunnel({ enabled: !current.enabled });
 });
 
-refresh();
+refresh().then(loadDevices);
 loadProfiles();
 setInterval(refresh, 3000);
 </script>

@@ -216,8 +216,13 @@ func TestHandlerGuards(t *testing.T) {
 	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://192.168.0.1:9191/", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Home network") {
+	page := rec.Body.String()
+	if rec.Code != http.StatusOK || !strings.Contains(page, "<title>Backpocket</title>") || !strings.Contains(page, ">VPN<") ||
+		!strings.Contains(page, ">Devices<") || !strings.Contains(page, `fetch("/api/v1/clients"`) {
 		t.Errorf("page: %d", rec.Code)
+	}
+	if strings.Contains(page, `src="http`) || strings.Contains(page, `href="http`) || strings.Contains(page, "url(http") {
+		t.Error("the page loads an external resource")
 	}
 }
 
