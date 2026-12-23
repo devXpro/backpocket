@@ -195,10 +195,11 @@ Leaves a stock router. The installer reboots afterwards.
    on the way out (the tunnel with its kill switch and firewall chains, the speed limits, the accelerator). SIGKILL
    after 30 s, only if the pid's command line still says it is that daemon. An old `/data/homenet` install is stopped
    the same way.
-3. Undoes whatever a daemon left behind, in case none was running: removes the tunnel (`ip` rules 90 and 91 for IPv4
-   and IPv6, table 100, `wg0`, the `HOMENET_*` chains; LAN connections are flushed when the tunnel was on), the speed
-   limit qdiscs on `wlan*` and the `ifb`, and switches the hardware accelerator back on if Backpocket switched it off.
-   Stock rules and qdiscs are not touched.
+3. Undoes whatever a daemon left behind, in case none was running: removes the tunnel (the `ip` rules
+   `iif br-lan lookup 100` at 90 and `iif br-lan unreachable` at 91 for IPv4 and IPv6, deleted by that selector so a
+   firmware rule at the same preference stays; table 100, `wg0`, the `HOMENET_*` chains; LAN connections are flushed
+   when the tunnel was on), the speed limit qdiscs on `wlan*` and the `ifb`, and switches the hardware accelerator back
+   on if Backpocket switched it off. Stock rules and qdiscs are not touched.
 4. Removes `/data/backpocket` and `/data/homenet`.
 
 `removed` lists `"hook"` when rc.local changed, then each folder removed. A second run answers `{"removed":[]}`. Over
@@ -224,7 +225,7 @@ step 1, with these error codes when step 1 fails, and with `"hook_left": true` i
 | `DISABLE` | no start at boot. The owner's off switch; the boot guard writes its reason into it. `hook install` clears it |
 | `STOP` | the launcher ends; written by uninstall |
 | `CLIENTS_OFF`, `SHAPER_DRY_RUN` | the owner's switches for the Devices part |
-| `failed-boots`, `boot-failed`, `slow-start`, `pending-update`, `pending-fails`, `rolled-back`, `stopped` | the launcher's guards (see `deploy/start.sh`). `boot-failed` (the launcher saw the daemon fail before it got healthy) and `slow-start` (the daemon ran 90 s without getting healthy, left in case it hangs until a restart) are counted into `failed-boots` at the next boot. The daemon also leaves the markers `applied` and `healthy` for the boot in `/tmp/backpocket` (mode `0700`, root's: the launcher trusts no other) |
+| `failed-boots`, `boot-failed`, `slow-start`, `pending-update`, `pending-fails`, `rolled-back`, `stopped` | the launcher's guards (see `deploy/start.sh`). `boot-failed` (the launcher saw the daemon fail before it got healthy) and `slow-start` (the daemon ran 90 s without getting healthy, left in case it hangs until a restart) are counted into `failed-boots` at the next boot. The daemon also leaves the markers `applied` and `healthy` for the boot in `/tmp/backpocket` (mode `0700`, root's: the launcher trusts no other), where the launcher also keeps `lock` (flock: one launcher at a time; the daemon it starts holds it too) |
 | `rc.local.bak` | `/etc/rc.local` as it was before the last hook change |
 
 ## Install, repair and remove, in order

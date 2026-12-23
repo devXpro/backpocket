@@ -194,8 +194,12 @@ func (r *Router) Device(name string) (*wgtypes.Device, error) {
 	return &d, nil
 }
 
-// rule handles "rule show", "rule add SELECTOR... pref N" and "rule del pref N"
-// on one address family's rules.
+// rule handles "rule show", "rule add SELECTOR... [pref N]" and "rule del
+// [SELECTOR...] pref N" on one address family's rules, as the kernel does: a
+// rule added without a preference gets the one just below the first rule
+// after "local" (the firmware's scripts add rules so), and a delete takes the
+// first rule at the preference that has the selector, or any rule there when
+// none is given.
 func rule(rules map[int][]string, a []string) (string, error) {
 	line := strings.Join(a, " ")
 	switch {
@@ -212,22 +216,35 @@ func rule(rules map[int][]string, a []string) (string, error) {
 			}
 		}
 		return strings.TrimSpace(b.String()), nil
-	case strings.HasPrefix(line, "rule add "):
-		pref, err := strconv.Atoi(a[len(a)-1])
-		if err != nil || a[len(a)-2] != "pref" {
+	case len(a) > 2 && a[0] == "rule" && a[1] == "add":
+		r, pref, ok := withPref(a[2:])
+		if !ok {
+			var prefs []int
+			for p := range rules {
+				prefs = append(prefs, p)
+			}
+			slices.Sort(prefs)
+			if len(prefs) > 1 && prefs[1] > 0 {
+				pref = prefs[1] - 1
+			}
+		}
+		if r == "" {
 			return "", errors.New("bad rule")
 		}
-		r := strings.Join(a[2:len(a)-2], " ")
 		if slices.Contains(rules[pref], r) {
 			return "", errors.New("RTNETLINK answers: File exists")
 		}
 		rules[pref] = append(rules[pref], r)
-	case strings.HasPrefix(line, "rule del pref "):
-		pref, _ := strconv.Atoi(a[3])
-		if len(rules[pref]) == 0 {
+	case len(a) > 2 && a[0] == "rule" && a[1] == "del":
+		r, pref, ok := withPref(a[2:])
+		if !ok {
+			return "", fmt.Errorf("fakerouter: rule del without a preference %q", line)
+		}
+		i := slices.IndexFunc(rules[pref], func(have string) bool { return r == "" || have == r })
+		if i < 0 {
 			return "", errors.New("RTNETLINK answers: No such file or directory")
 		}
-		if rules[pref] = rules[pref][1:]; len(rules[pref]) == 0 {
+		if rules[pref] = slices.Delete(slices.Clone(rules[pref]), i, i+1); len(rules[pref]) == 0 {
 			delete(rules, pref)
 		}
 	default:
@@ -428,4 +445,15 @@ func (r *Router) ipt(cmd string, a []string) (string, error) {
 		return "", fmt.Errorf("fakerouter: unknown op %s", op)
 	}
 	return "", nil
+}
+
+// withPref splits "SELECTOR... pref N" into the selector and N; ok is false
+// when the words end without a preference.
+func withPref(a []string) (selector string, pref int, ok bool) {
+	if n := len(a); n >= 2 && a[n-2] == "pref" {
+		if p, err := strconv.Atoi(a[n-1]); err == nil {
+			return strings.Join(a[:n-2], " "), p, true
+		}
+	}
+	return strings.Join(a, " "), 0, false
 }

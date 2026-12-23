@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -32,12 +33,34 @@ import (
 // has it (the nearest to busybox ash), else sh. Its "ip", "iptables" and
 // "ip6tables" are this test binary behind symlinks: with BACKPOCKET_FAKE_ROUTER
 // set, it acts on a fake router whose state lives in that JSON file. So does
-// "backpocket-down", which a fake build runs for "backpocket down".
+// "backpocket-down", which a fake build runs for "backpocket down". Its
+// "flock" is this binary too: "flock -n FD" as busybox has it.
 func TestMain(m *testing.M) {
 	if state := os.Getenv("BACKPOCKET_FAKE_ROUTER"); state != "" {
+		if filepath.Base(os.Args[0]) == "flock" {
+			os.Exit(fakeFlock(os.Args[1:]))
+		}
 		os.Exit(fakeCommand(state, filepath.Base(os.Args[0]), os.Args[1:]))
 	}
 	os.Exit(m.Run())
+}
+
+// fakeFlock takes an exclusive lock on the open file behind FD without
+// waiting, as "flock -n FD" does: it lasts while the launcher (or a child of
+// it) keeps that file open. Exit 1 when someone else holds it.
+func fakeFlock(args []string) int {
+	if len(args) != 2 || args[0] != "-n" {
+		fmt.Fprintln(os.Stderr, "fake flock: want -n FD")
+		return 2
+	}
+	fd, err := strconv.Atoi(args[1])
+	if err != nil {
+		return 2
+	}
+	if err := syscall.Flock(fd, syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		return 1
+	}
+	return 0
 }
 
 func fakeCommand(statePath, name string, args []string) int {
@@ -97,7 +120,7 @@ func newBoot(t *testing.T, stateJSON string) *boot {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"ip", "iptables", "ip6tables", "backpocket-down"} {
+	for _, name := range []string{"ip", "iptables", "ip6tables", "backpocket-down", "flock"} {
 		if err := os.Symlink(exe, filepath.Join(bin, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -159,14 +182,25 @@ func (b *boot) start() string {
 	if err := os.Mkdir(b.marks, 0o700); err != nil {
 		b.t.Fatal(err)
 	}
+	return b.launch()
+}
+
+// launch runs the launcher once more in the same boot: the markers stay. A
+// fake build can start another launcher itself: "$TEST_SHELL" "$LAUNCHER".
+func (b *boot) launch() string {
+	b.t.Helper()
 	shell := "sh"
 	if p, err := exec.LookPath("dash"); err == nil {
 		shell = p
 	}
+	launcher, err := filepath.Abs(filepath.Join("..", "..", "deploy", "start.sh"))
+	if err != nil {
+		b.t.Fatal(err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, shell, filepath.Join("..", "..", "deploy", "start.sh"))
-	cmd.Env = b.env
+	cmd := exec.CommandContext(ctx, shell, launcher)
+	cmd.Env = append(slices.Clone(b.env), "TEST_SHELL="+shell, "LAUNCHER="+launcher)
 	out, err := cmd.CombinedOutput()
 	var exit *exec.ExitError
 	cut := errors.As(err, &exit) && exit.String() == "signal: killed" && ctx.Err() == nil
@@ -276,7 +310,7 @@ func TestBootScriptArmsBothKillSwitchesAndTheDaemonAdoptsThem(t *testing.T) {
 		booted := len(r.Calls)
 		d.Run(time.Hour, closed())
 		for _, c := range r.Calls[booted:] {
-			if strings.Contains(c, "rule add iif br-lan unreachable") || strings.Contains(c, "rule del pref 91") {
+			if strings.Contains(c, "rule add iif br-lan unreachable") || strings.Contains(c, "rule del iif br-lan unreachable") {
 				t.Errorf("the daemon must adopt the boot rules, ran %q", c)
 			}
 		}
@@ -593,21 +627,30 @@ func TestGivingUpLeavesAStockLAN(t *testing.T) {
 	guards := [][4]string{{"iptables", "filter", "INPUT", "HOMENET_IN"}, {"iptables", "nat", "PREROUTING", "HOMENET_PRE"},
 		{"ip6tables", "filter", "INPUT", "HOMENET6_IN"}, {"ip6tables", "filter", "FORWARD", "HOMENET6_FWD"}}
 	applied := "touch \"$BACKPOCKET_MARKS/applied\""
+	removed := "backpocket down removed the rest of the tunnel"
 	for _, c := range []struct {
 		name     string
 		router   *fakerouter.Router // the router before the launcher; nil: as it boots
 		secs     int
 		then     string
 		noBinary bool
-		downFail bool   // "backpocket down" fails
-		how      string // the log's word on how the tunnel went; "" when it stays
+		down     string // shell for "backpocket down" instead of the fake one
+		limit    string // BACKPOCKET_DOWN_LIMIT
+		stays    bool   // the tunnel steers LAN traffic: everything stays
+		downLog  string // what the log says about "backpocket down"; "" when it does not run
 	}{
-		{name: "armed early, fast crashes", secs: 1, how: "with backpocket down"},
-		{name: "armed early, slow crashes", secs: 100, how: "with backpocket down"},
-		{name: "no binary", noBinary: true, how: "by hand"},
-		{name: "died in a switch", router: held(false), secs: 1, then: applied, how: "with backpocket down"},
-		{name: "died in a switch, down fails", router: held(false), secs: 1, then: applied, downFail: true, how: "by hand, backpocket down failed"},
-		{name: "the tunnel steers", router: held(true), secs: 1, then: applied},
+		{name: "armed early, fast crashes", secs: 1, downLog: removed},
+		{name: "armed early, slow crashes", secs: 100, downLog: removed},
+		{name: "no binary", noBinary: true},
+		{name: "died in a switch", router: held(false), secs: 1, then: applied, downLog: removed},
+		{name: "died in a switch, down fails", router: held(false), secs: 1, then: applied, down: "exit 1",
+			downLog: "backpocket down failed or was stopped after 20 s"},
+		// Third pass, finding 1: B02 has no timeout command. The LAN is released before "backpocket down" runs, and
+		// a down that hangs is killed by the launcher's own watchdog (without it the launcher would wait 30 s, past
+		// the 20 s start allows).
+		{name: "died in a switch, down hangs", router: held(false), secs: 1, then: applied, down: "exec /bin/sleep 30", limit: "1",
+			downLog: "backpocket down failed or was stopped after 1 s"},
+		{name: "the tunnel steers", router: held(true), secs: 1, then: applied, stays: true},
 	} {
 		b := newBoot(t, `{"enabled":true,"profile":"abcdefgh"}`)
 		if c.router != nil {
@@ -619,21 +662,24 @@ func TestGivingUpLeavesAStockLAN(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if c.downFail {
+		if c.down != "" {
 			down := filepath.Join(b.bin, "backpocket-down")
 			if err := os.Remove(down); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(down, []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+			if err := os.WriteFile(down, []byte("#!/bin/sh\n"+c.down+"\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
+		}
+		if c.limit != "" {
+			b.env = append(b.env, "BACKPOCKET_DOWN_LIMIT="+c.limit)
 		}
 		log := b.start()
 		r := b.router()
 		if !c.noBinary && b.file("stopped") == "<none>" {
 			t.Errorf("%s: the launcher did not give up", c.name)
 		}
-		if c.how == "" {
+		if c.stays {
 			if !r.Steering() || !r.KillSwitch() || !r.KillSwitch6() || !r.Link || !strings.Contains(log, "it stays, as the owner chose") {
 				t.Errorf("%s: the tunnel must stay: steering %v kill %v/%v link %v\n%s", c.name, r.Steering(), r.KillSwitch(), r.KillSwitch6(), r.Link, log)
 			}
@@ -652,7 +698,7 @@ func TestGivingUpLeavesAStockLAN(t *testing.T) {
 				t.Errorf("%s: %s %s still jumps to %s: LAN traffic or DNS stays held", c.name, g[0], g[2], g[3])
 			}
 		}
-		if c.how == "with backpocket down" {
+		if c.downLog == removed {
 			for key := range r.Chains {
 				if strings.Contains(key, "HOMENET") {
 					t.Errorf("%s: chain left: %s", c.name, key)
@@ -662,8 +708,9 @@ func TestGivingUpLeavesAStockLAN(t *testing.T) {
 				t.Errorf("%s: wg0 left", c.name)
 			}
 		}
-		if !strings.Contains(log, "the tunnel was taken down "+c.how+":") {
-			t.Errorf("%s: the log must say how:\n%s", c.name, log)
+		if !strings.Contains(log, "the kill switch and the LAN guards are removed") || c.downLog != "" && !strings.Contains(log, c.downLog) ||
+			c.downLog == "" && strings.Contains(log, "backpocket down") {
+			t.Errorf("%s: the log must say what went:\n%s", c.name, log)
 		}
 	}
 	// With the tunnel off nothing was armed, and giving up touches nothing.
@@ -672,6 +719,105 @@ func TestGivingUpLeavesAStockLAN(t *testing.T) {
 	b.start()
 	if _, err := os.Stat(b.state); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the tunnel was off, yet the launcher ran ip: %q", b.router().Calls)
+	}
+}
+
+// Third pass, finding 2: the firmware's scripts add rules without a
+// preference, and with only the kill switch there the kernel puts such a rule
+// at 90. The launcher does not take it for the steering: giving up still
+// releases the LAN, and neither the launcher nor "backpocket down" deletes it.
+func TestGivingUpLeavesAForeignRuleAt90(t *testing.T) {
+	b := newBoot(t, `{"enabled":true,"profile":"abcdefgh"}`)
+	r := fakerouter.New()
+	if err := tunnel.ArmKillSwitch(r, tunnel.Default()); err != nil {
+		t.Fatal(err)
+	}
+	// sbin/multi_pdns_set_router_policy.sh: "ip rule add fwmark $mark/0xff table $table_index".
+	if _, err := r.Run("ip", "rule", "add", "fwmark", "0x20000/0xff", "table", "201"); err != nil {
+		t.Fatal(err)
+	}
+	foreign := []string{"fwmark 0x20000/0xff table 201"}
+	if !slices.Equal(r.Rules[90], foreign) {
+		t.Fatalf("the kernel's choice: %v", r.Rules)
+	}
+	b.setRouter(r)
+	b.build("backpocket", "b", 1, 1, "")
+	log := b.start()
+	r = b.router()
+	if r.KillSwitch() || r.KillSwitch6() || !strings.Contains(log, "the kill switch and the LAN guards are removed") ||
+		strings.Contains(log, "it stays, as the owner chose") {
+		t.Errorf("the firmware's rule at 90 was taken for the steering: rules %v / %v\n%s", r.Rules, r.Rules6, log)
+	}
+	if !slices.Equal(r.Rules[90], foreign) {
+		t.Errorf("the firmware's rule went: %v", r.Rules)
+	}
+	for _, c := range r.Calls {
+		if strings.HasPrefix(c, "ip rule del pref") || strings.HasPrefix(c, "ip -6 rule del pref") {
+			t.Errorf("a rule was deleted by its preference alone: %q", c)
+		}
+	}
+}
+
+// Third pass, finding 3: one launcher at a time. A second one started while
+// the first runs (here by the first one's daemon, after a note the first
+// one's boot already counted) ends at once with exit 0 and says so: it counts
+// nothing and starts nothing. Once the first one ended, the lock is free in
+// the same boot; without flock the launcher runs unguarded.
+func TestLauncherRunsOnce(t *testing.T) {
+	b := newBoot(t, `{"enabled":true,"profile":"abcdefgh"}`)
+	b.put("boot-failed", "")
+	// Only the first start nests a launcher, so an unguarded one cannot recurse.
+	b.build("backpocket", "b", 1, 0, "echo \"version=1.0.0 at=1\" >\"$BACKPOCKET_DIR/slow-start\"\n"+
+		"[ $n -eq 1 ] && { \"$TEST_SHELL\" \"$LAUNCHER\"; echo \"second:$?\" >>\"$TRACE\"; }\ntouch \"$BACKPOCKET_DIR/STOP\"")
+	log := b.start()
+	if got := b.lines(); !slices.Equal(got, []string{"b", "second:0"}) {
+		t.Errorf("starts %q\n%s", got, log)
+	}
+	if strings.Count(log, "another launcher runs in this boot: this one ends") != 1 || strings.Count(log, "boot hook") != 1 ||
+		b.file("failed-boots") != "1" {
+		t.Errorf("failed-boots %q\n%s", b.file("failed-boots"), log)
+	}
+	if r := b.router(); len(r.Rules[91]) != 1 || len(r.Rules6[91]) != 1 {
+		t.Errorf("the second launcher touched the kill switch: %v / %v", r.Rules, r.Rules6)
+	}
+
+	// The same boot, the first launcher gone: the next one runs.
+	if err := os.Remove(filepath.Join(b.dir, "STOP")); err != nil {
+		t.Fatal(err)
+	}
+	b.build("backpocket", "b2", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
+	log = b.launch()
+	if got := b.lines(); !slices.Equal(got, []string{"b2"}) || strings.Count(log, "another launcher runs") != 1 {
+		t.Errorf("after the first one ended: starts %q\n%s", got, log)
+	}
+
+	// Without flock, or with a markers folder it cannot use, the launcher goes on unguarded.
+	for _, c := range []struct {
+		name  string
+		setup func(b *boot)
+	}{
+		{"no flock", func(b *boot) {
+			if err := os.Remove(filepath.Join(b.bin, "flock")); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"a file where the folder belongs", func(b *boot) {
+			if err := os.RemoveAll(b.marks); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(b.marks, nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		b := newBoot(t, "")
+		b.run() // a boot (its folder made); run takes away the DISABLE its healthy serve leaves
+		b.lines()
+		c.setup(b)
+		b.build("backpocket", "b", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
+		if log := b.launch(); !slices.Equal(b.lines(), []string{"b"}) || strings.Contains(log, "another launcher") {
+			t.Errorf("%s: the launcher must run unguarded:\n%s", c.name, log)
+		}
 	}
 }
 

@@ -83,10 +83,10 @@ func TestUpOrderNeverLeaks(t *testing.T) {
 func TestDownRemovesSteeringFirst(t *testing.T) {
 	r := &recorder{}
 	Down(r, Default())
-	if r.index(t, "rule del pref 90") > r.index(t, "rule del pref 91") {
+	if r.index(t, "rule del iif br-lan lookup 100 pref 90") > r.index(t, "rule del iif br-lan unreachable pref 91") {
 		t.Error("kill switch removed before the steering rule")
 	}
-	if r.index(t, "rule del pref 91") > r.index(t, "link del dev wg0") {
+	if r.index(t, "rule del iif br-lan unreachable pref 91") > r.index(t, "link del dev wg0") {
 		t.Error("link removed before the kill switch")
 	}
 }

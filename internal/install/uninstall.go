@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/devXpro/backpocket/internal/layout"
 	"github.com/devXpro/backpocket/internal/shaper"
@@ -141,14 +140,7 @@ func Teardown(r Runner, logger *log.Logger, shaperStates ...string) {
 		logger = log.New(io.Discard, "", 0)
 	}
 	cfg := tunnel.Default()
-	out, _ := r.Run("ip", "rule", "show")
-	on := false
-	for _, l := range strings.Split(out, "\n") {
-		l = strings.TrimSpace(l)
-		if strings.HasPrefix(l, "90:") || strings.HasPrefix(l, "91:") {
-			on = true
-		}
-	}
+	on := tunnel.HasRules(r, cfg) // by selector: a rule of the firmware's at 90 or 91 is not the tunnel
 	tunnel.Down(r, cfg)
 	if on {
 		logger.Printf("tunnel removed, flushed LAN connections %v", tunnel.FlushLAN(r, cfg.LAN))

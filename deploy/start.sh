@@ -8,6 +8,7 @@
 #
 # - DISABLE or STOP in the folder: do nothing. DISABLE is the off switch (the owner's, or the boot guard's with its
 #   reason inside); STOP is written by uninstall. "backpocket hook install" (Install, Repair) clears both.
+# - One launcher at a time: a second one ends at once (flock on /tmp/backpocket/lock, where flock exists).
 # - The daemon leaves markers for this boot in /tmp/backpocket, a folder of mode 0700 that it owns: applied once it
 #   applied the saved state, healthy once it serves its page and finished its start-up. A marker counts only when the
 #   folder and the file belong to the launcher's own user (root) and neither is a symlink.
@@ -31,8 +32,14 @@ DIR=${BACKPOCKET_DIR:-/data/backpocket} # the overrides are for tests
 UPTIME=${BACKPOCKET_UPTIME:-/proc/uptime}
 BOOT_DONE=${BACKPOCKET_BOOT_DONE:-/tmp/zte_boot_done}
 MARKS=${BACKPOCKET_MARKS:-/tmp/backpocket}
+DOWN_LIMIT=${BACKPOCKET_DOWN_LIMIT:-20} # seconds "backpocket down" may take when the launcher gives up
 BIN=$DIR/backpocket
 LOG=$DIR/serve.log
+# Backpocket's rules in "ip rule show", told apart by their selector: the firmware's scripts add rules without a
+# preference, and the kernel puts such a rule just below the first one after "local", at 90 while only the kill switch
+# is there. The preference alone never says a rule is Backpocket's.
+STEER='^90:[[:space:]]+from all iif br-lan lookup 100([[:space:]]|$)'
+KILL='^91:[[:space:]]+from all iif br-lan unreachable([[:space:]]|$)'
 
 [ -e "$DIR/DISABLE" ] && exit 0
 [ -e "$DIR/STOP" ] && exit 0
@@ -50,16 +57,17 @@ marked() {
 	# shellcheck disable=SC3067 # test -O: busybox ash and dash have it
 	[ ! -h "$MARKS" ] && [ -d "$MARKS" ] && [ -O "$MARKS" ] && [ ! -h "$MARKS/$1" ] && [ -f "$MARKS/$1" ] && [ -O "$MARKS/$1" ]
 }
-# limited SECS CMD...: CMD, ended after SECS where the system has a timeout (busybox has one, often not linked).
-limited() {
-	if command -v timeout >/dev/null 2>&1; then
-		timeout "$@"
-	elif busybox timeout 1 true >/dev/null 2>&1; then
-		busybox timeout "$@"
-	else
-		shift
-		"$@"
-	fi
+# down: "backpocket down", killed after DOWN_LIMIT seconds by a watchdog (the router has no timeout command). The
+# watchdog waits with /bin/sleep, real time whatever else is on PATH, and keeps neither the log nor the lock open.
+down() {
+	"$BIN" down >>"$LOG" 2>&1 &
+	p=$!
+	(/bin/sleep "$DOWN_LIMIT" && kill -9 "$p") >/dev/null 2>&1 9>&- &
+	w=$!
+	wait "$p"
+	r=$?
+	kill "$w" 2>/dev/null
+	return "$r"
 }
 # drain CMD...: a delete, repeated until it fails (at most 8 times).
 drain() {
@@ -85,29 +93,45 @@ rollback() {
 }
 
 # release: the launcher gives up, and a dead Backpocket must leave a working stock router, DNS included. With the
-# tunnel off, now and at boot, the daemon left nothing of it. While the tunnel steers LAN traffic (rule 90) it stays,
-# as the owner chose: wg0 runs without the daemon. Otherwise all of it goes, "backpocket down" (rules 90 and 91, table
-# 100, the HOMENET chains, wg0), and what holds the LAN goes by hand as well, in case that failed: the kill switch
-# rules and the jumps into the guard chains (LAN DNS to the router, the DNS redirect, IPv6).
+# tunnel off, now and at boot, the daemon left nothing of it. While the tunnel steers LAN traffic (our rule 90) it
+# stays, as the owner chose: wg0 runs without the daemon. Otherwise what holds the LAN goes first, by hand: the kill
+# switch rules (by their selector) and the jumps into the guard chains (LAN DNS to the router, the DNS redirect,
+# IPv6). Then "backpocket down", bounded, takes the rest (rule 90, table 100, the chains, wg0).
 release() {
 	[ "$armed" = 1 ] || grep -q '"enabled": *true' "$DIR/state.json" 2>/dev/null || return 0
-	if ip rule show | grep -q '^90:'; then
+	if ip rule show | grep -qE "$STEER"; then
 		log "the tunnel steers LAN traffic: it stays, as the owner chose"
 		return 0
 	fi
-	how="by hand"
-	if [ -x "$BIN" ]; then
-		how="by hand, backpocket down failed"
-		limited 20 "$BIN" down >>"$LOG" 2>&1 && how="with backpocket down"
-	fi
-	drain ip rule del pref 91
-	drain ip -6 rule del pref 91
+	drain ip rule del iif br-lan unreachable pref 91
+	drain ip -6 rule del iif br-lan unreachable pref 91
 	drain iptables -w 2 -t filter -D INPUT -j HOMENET_IN
 	drain iptables -w 2 -t nat -D PREROUTING -j HOMENET_PRE
 	drain ip6tables -w 2 -t filter -D INPUT -j HOMENET6_IN
 	drain ip6tables -w 2 -t filter -D FORWARD -j HOMENET6_FWD
-	log "the tunnel was taken down $how: LAN traffic goes the stock way, DNS included"
+	log "the kill switch and the LAN guards are removed: LAN traffic goes the stock way, DNS included"
+	[ -x "$BIN" ] || return 0
+	if down; then
+		log "backpocket down removed the rest of the tunnel"
+	else
+		log "backpocket down failed or was stopped after $DOWN_LIMIT s: the rest of the tunnel stays, holding nothing"
+	fi
 }
+
+# One launcher at a time: a second one in the same boot would count the notes again, crash-loop on the busy port, give
+# up and take away what protects the daemon that runs. The lock is on a file in the markers' folder and lasts while
+# this launcher, or the daemon it started (which inherits it), lives. Without flock, or without a folder of its own,
+# the launcher goes on unguarded: the guard never keeps Backpocket from starting.
+mkdir -m 700 "$MARKS" 2>/dev/null
+# shellcheck disable=SC3067 # test -O: busybox ash and dash have it
+if command -v flock >/dev/null 2>&1 && [ ! -h "$MARKS" ] && [ -d "$MARKS" ] && [ -O "$MARKS" ] && [ ! -h "$MARKS/lock" ] &&
+	(: >>"$MARKS/lock") 2>/dev/null; then
+	exec 9>>"$MARKS/lock"
+	if ! flock -n 9; then
+		log "another launcher runs in this boot: this one ends"
+		exit 0
+	fi
+fi
 
 if [ -f "$LOG" ] && [ "$(wc -c <"$LOG")" -gt 524288 ]; then
 	tail -n 200 "$LOG" >"$LOG.tmp" && mv "$LOG.tmp" "$LOG"
@@ -146,8 +170,8 @@ if grep -q '"enabled": *true' "$DIR/state.json" 2>/dev/null; then
 	# The same rules the daemon keeps (tunnel.armKill), which adopts them as they
 	# are: LAN IPv4 unreachable, and LAN IPv6 too (the operator gives LAN clients
 	# global IPv6, and none of it may be forwarded while the tunnel is on).
-	ip rule show | grep -q '^91:' || ip rule add iif br-lan unreachable pref 91
-	ip -6 rule show | grep -q '^91:' || ip -6 rule add iif br-lan unreachable pref 91
+	ip rule show | grep -qE "$KILL" || ip rule add iif br-lan unreachable pref 91
+	ip -6 rule show | grep -qE "$KILL" || ip -6 rule add iif br-lan unreachable pref 91
 	armed=1
 	log "tunnel was on: kill switch armed early (IPv4 and IPv6)"
 fi

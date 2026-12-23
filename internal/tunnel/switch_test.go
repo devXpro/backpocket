@@ -130,14 +130,14 @@ func TestSwitchWhileOnNeverLeaks(t *testing.T) {
 		t.Errorf("DNS redirect = %v, want only the new DNS", got)
 	}
 	calls := r.Calls[start:]
-	steerOff := slices.Index(calls, "ip rule del pref 90")
+	steerOff := slices.Index(calls, "ip rule del iif br-lan lookup 100 pref 90")
 	configure := slices.Index(calls, "wg set wg0")
 	steerOn := slices.Index(calls, "ip rule add iif br-lan lookup 100 pref 90")
 	if steerOff < 0 || configure < steerOff || steerOn < configure {
 		t.Errorf("order: steering off %d, configure %d, steering on %d in %v", steerOff, configure, steerOn, calls)
 	}
 	for _, c := range calls {
-		if strings.HasPrefix(c, "ip rule del pref 91") || c == "ip link del dev wg0" {
+		if strings.Contains(c, "rule del iif br-lan unreachable") || c == "ip link del dev wg0" {
 			t.Errorf("a switch must not run %q", c)
 		}
 	}
@@ -287,5 +287,50 @@ func TestDownLeavesNothingBehind(t *testing.T) {
 	}
 	if s := GetStatus(r, r, cfg, time.Now()); s.KillSwitch || s.KillSwitchIPv6 || s.Steering || s.Link {
 		t.Errorf("status after down: %+v", s)
+	}
+}
+
+// Third review pass, finding 2: the firmware's scripts add rules without a
+// preference, and with only the kill switch there the kernel puts such a
+// rule at 90. Rules of the firmware's at 90 and 91 are never taken for ours:
+// the status, Hold, Up and Down go by the selector and leave them be.
+func TestForeignRulesAtOurPreferencesStay(t *testing.T) {
+	r := fakerouter.New()
+	cfg := Default()
+	if err := ArmKillSwitch(r, cfg); err != nil {
+		t.Fatal(err)
+	}
+	// sbin/multi_pdns_set_router_policy.sh: "ip rule add fwmark $mark/0xff table $table_index".
+	if _, err := r.Run("ip", "rule", "add", "fwmark", "0x20000/0xff", "table", "201"); err != nil {
+		t.Fatal(err)
+	}
+	foreign90 := []string{"fwmark 0x20000/0xff table 201"}
+	if !slices.Equal(r.Rules[90], foreign90) {
+		t.Fatalf("the kernel's choice for a rule without a preference: %v", r.Rules)
+	}
+	r.Rules6[91] = []string{"fwmark 0x30000/0xff table 202"}
+	r.Rules6[91] = append(r.Rules6[91], "iif br-lan unreachable")
+	if s := GetStatus(r, r, cfg, time.Now()); s.Steering || !s.KillSwitch || !s.KillSwitchIPv6 {
+		t.Errorf("status: %+v", s)
+	}
+	if err := Hold(r, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(r.Rules[90], foreign90) || r.Steering() || !r.KillSwitch() {
+		t.Errorf("Hold took the firmware's rule for the steering: %v", r.Rules)
+	}
+	p := newProfile(t, "10.5.5.7/32", "10.5.5.1", "a.example.net:51820", false)
+	if err := Up(r, r, resolver(p.Endpoint), cfg, p); err != nil {
+		t.Fatal(err)
+	}
+	if !r.Steering() || !slices.Contains(r.Rules[90], foreign90[0]) {
+		t.Errorf("up: %v", r.Rules)
+	}
+	Down(r, cfg)
+	if !slices.Equal(r.Rules[90], foreign90) || !slices.Equal(r.Rules6[91], []string{"fwmark 0x30000/0xff table 202"}) || r.KillSwitch() {
+		t.Errorf("after down: %v / %v", r.Rules, r.Rules6)
+	}
+	if HasRules(r, cfg) {
+		t.Error("only the firmware's rules are left: HasRules must say no")
 	}
 }

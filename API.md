@@ -88,7 +88,7 @@ The redacted view of a WireGuard client config (`wgconf.Summary`). The peer key 
 |---|---|
 | `enabled` | the owner's switch |
 | `state` | `off`; `connected` (link up and a handshake younger than 3 minutes); `connecting` (switched on, LAN traffic held by the kill switch until the tunnel works) |
-| `tunnel` | live kernel state: `link` (wg0 has a peer), `kill_switch` (the IPv4 ip rule 91), `kill_switch_ipv6` (**new**, its IPv6 twin: forwarded LAN IPv6 unreachable), `steering` (ip rule 90), `endpoint`, `last_handshake`, `handshake_age_s` (the last three absent before the first handshake), `rx_bytes`, `tx_bytes` |
+| `tunnel` | live kernel state: `link` (wg0 has a peer), `kill_switch` (the IPv4 ip rule `iif br-lan unreachable` at 91), `kill_switch_ipv6` (**new**, its IPv6 twin: forwarded LAN IPv6 unreachable), `steering` (the ip rule `iif br-lan lookup 100` at 90; rules are known by these selectors, not by the preference alone), `endpoint`, `last_handshake`, `handshake_age_s` (the last three absent before the first handshake), `rx_bytes`, `tx_bytes` |
 | `profile` | Summary of the active profile; absent when none is active |
 | `active_profile` | **new**, `{"id", "name"}` of the active profile; absent when none is active |
 | `last_error` | why the last apply failed; absent when it worked |
