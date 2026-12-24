@@ -388,7 +388,7 @@ func TestLauncherRollsBackAnUpdateThatNeverStarts(t *testing.T) {
 		b.build("backpocket", "new", secs, 1, "")
 		b.build("backpocket.prev", "old", 1, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
 		log := b.start()
-		want := []string{"new", "sleep:5", "new", "sleep:10", "new", "sleep:20", "new", "sleep:40", "new", "sleep:5", "old"}
+		want := []string{"new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "old"}
 		if got := b.lines(); !slices.Equal(got, want) {
 			t.Errorf("%d s: starts %q, want %q\n%s", secs, got, want, log)
 		}
@@ -404,6 +404,35 @@ func TestLauncherRollsBackAnUpdateThatNeverStarts(t *testing.T) {
 		if !strings.Contains(log, "rolled back to the previous build") {
 			t.Errorf("log:\n%s", log)
 		}
+	}
+}
+
+// From the live test: a broken update took 3.5 minutes to roll back, with
+// the page down, because the launcher backed off between its tries. While an
+// update is pending it now restarts after a fixed 5 s.
+func TestLauncherRollsBackABrokenUpdateInHalfAMinute(t *testing.T) {
+	b := newBoot(t, "")
+	b.put("pending-update", "from=1.0.0 to=1.0.1\n")
+	b.build("backpocket", "new", 0, 1, "") // exits at once
+	b.build("backpocket.prev", "old", 0, 0, "touch \"$BACKPOCKET_DIR/STOP\"")
+	log := b.start()
+	want := []string{"new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "old"}
+	if got := b.lines(); !slices.Equal(got, want) {
+		t.Errorf("starts %q, want %q\n%s", got, want, log)
+	}
+	// The fake clock: the boot starts at 1000 s and the builds take none of it.
+	took := -1
+	for _, l := range strings.Split(log, "\n") {
+		if _, rest, ok := strings.Cut(l, "uptime="); ok && strings.Contains(l, "rolled back to the previous build") {
+			s, _, _ := strings.Cut(rest, ".")
+			if n, err := strconv.Atoi(s); err == nil {
+				took = n - 1000
+			}
+		}
+	}
+	t.Logf("rolled back %d s (fake time) after the first start", took)
+	if took < 0 || took > 40 {
+		t.Errorf("rolled back %d s after the first start, want 40 s at most\n%s", took, log)
 	}
 }
 
@@ -831,7 +860,7 @@ func TestLauncherGivesUpWhenTheRollbackFails(t *testing.T) {
 	}
 	b.build("backpocket", "new", 100, 1, "") // too far apart for the crash guard's 2 minutes
 	log := b.start()
-	want := []string{"new", "sleep:5", "new", "sleep:10", "new", "sleep:20", "new", "sleep:40", "new"}
+	want := []string{"new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "new"}
 	if got := b.lines(); !slices.Equal(got, want) {
 		t.Errorf("starts %q, want %q\n%s", got, want, log)
 	}
@@ -967,7 +996,7 @@ func TestUpdateSwapThenLauncherRollback(t *testing.T) {
 		t.Fatalf("after the swap: start.sh %q, pending %q", b.file("start.sh"), b.file("pending-update"))
 	}
 	log := b.start()
-	want := []string{"new", "sleep:5", "new", "sleep:10", "new", "sleep:20", "new", "sleep:40", "new", "sleep:5", "old"}
+	want := []string{"new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "new", "sleep:5", "old"}
 	if got := b.lines(); !slices.Equal(got, want) {
 		t.Errorf("starts %q, want %q\n%s", got, want, log)
 	}
