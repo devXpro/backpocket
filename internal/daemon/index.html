@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LGCl0Eeibo8dRviSbPTcxbjeI/LiSkCJEHenE6zCyag='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5cMCtwkf880HIbCY9dvmOgdpTYQh/l5XOX0PaQyioBo='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Backpocket">
 <meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)">
@@ -97,8 +97,8 @@ h1 { font-size:34px; line-height:1.15; font-weight:700; letter-spacing:-.02em; m
 .foot { margin:7px 16px 0; color:var(--dim); font-size:13px; }
 .row { display:flex; align-items:center; gap:12px; min-height:48px; padding:11px 16px; position:relative; }
 .row + .row::before, #scheck::before, #addbtn::before { content:""; position:absolute; top:0; inset-inline:16px 0; border-top:1px solid var(--line); }
-.row .k { flex:1; min-width:0; }
-.row .v { color:var(--dim); text-align:end; min-width:0; overflow-wrap:anywhere; }
+.row .k { flex:1 1 auto; min-width:min(9em, 40%); overflow-wrap:break-word; }
+.row .v { color:var(--dim); text-align:end; flex:0 1 auto; min-width:0; overflow-wrap:anywhere; }
 .sub { color:var(--dim); font-size:13px; }
 .ell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 a.row { text-decoration:none; }
@@ -166,7 +166,8 @@ label.f { display:block; font-size:13px; color:var(--dim); margin-block:0 6px; m
 .hero-err { margin:0 18px 16px; }
 .prof .mark { width:24px; color:var(--accent); flex:none; display:grid; place-items:center; }
 .prof.active .name { font-weight:600; }
-.mini { border:1px solid var(--line); background:none; border-radius:10px; padding:0 12px; min-height:36px; font-size:14px; }
+.mini { display:grid; place-items:center; flex:none; border:1px solid var(--line); background:none; border-radius:10px; width:44px; min-height:40px; padding:0; color:var(--accent); }
+.mini svg.i { width:20px; height:20px; }
 .mini.danger { color:var(--err); }
 
 /* Devices */
@@ -252,7 +253,7 @@ dialog::backdrop { background:var(--scrim); }
                border-right:1.8px solid var(--dim); border-bottom:1.8px solid var(--dim); transform:rotate(45deg); }
 .side-foot .lang select { width:100%; }
 .side-foot .lang { width:100%; }
-.row .lang select { background:none; border:0; color:var(--accent); padding-inline-end:26px; }
+.row .lang select { background:none; border:0; color:var(--accent); padding-inline-end:26px; text-align-last:end; }
 /* Right-to-left (Arabic): the layout mirrors through logical properties; these are the rest */
 [dir="rtl"] .chev { transform:scaleX(-1); }
 [dir="rtl"] .sw[aria-checked="true"]::after { transform:translateX(-20px); }
@@ -262,7 +263,9 @@ dialog::backdrop { background:var(--scrim); }
 }
 @keyframes side-rtl { from { transform:translateX(-100%); } }
 /* Numbers, speeds, sizes and addresses keep their own reading order inside mirrored text */
-.num, .speed div, #devsub, .tile .val, select { unicode-bidi:plaintext; }
+/* Speeds and menus pick their own direction; Latin pieces inside a line are <bdi>, so a right-to-left line keeps its order */
+.speed div, select { unicode-bidi:plaintext; }
+.tile .val { unicode-bidi:isolate; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation:none !important; transition:none !important; }
 }
@@ -290,6 +293,8 @@ dialog::backdrop { background:var(--scrim); }
   <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.6 15.5a5 5 0 0 1 6.8 0"/><path d="M12 19h.01"/></symbol>
   <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16M3.5 7.5L7 4l3.5 3.5M17 20V4M13.5 16.5L17 20l3.5-3.5"/></symbol>
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L8 20H4v-4z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></symbol>
   <symbol id="i-pocket" viewBox="0 0 24 24"><path d="M4.5 4.5h15V11a7.5 7.5 0 0 1-15 0z"/><path d="M8 8.5h8" stroke-dasharray="1.6 1.8"/></symbol>
 </svg>
@@ -531,16 +536,18 @@ function bytes(n) {
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
   return unit(n, u[i], i && n < 100 ? 1 : 0);
 }
+// A speed never breaks between its number and its unit.
+const nb = s => s.replace(/ /g, "\u00a0");
 function rate(bytesPerSecond) {
   const b = bytesPerSecond * 8;
-  if (b < 1e6) return t("rate.kbit", { value: nf(Math.round(b / 1000), 0) });
-  if (b < 1e9) return t("rate.mbit", { value: nf(b / 1e6, b < 1e7 ? 1 : 0) });
-  return t("rate.gbit", { value: nf(b / 1e9, 1) });
+  if (b < 1e6) return nb(t("rate.kbit", { value: nf(Math.round(b / 1000), 0) }));
+  if (b < 1e9) return nb(t("rate.mbit", { value: nf(b / 1e6, b < 1e7 ? 1 : 0) }));
+  return nb(t("rate.gbit", { value: nf(b / 1e9, 1) }));
 }
 function kbps(k) {
   if (!k) return t("dev.nolimit");
-  if (k < 1000) return t("rate.kbit", { value: nf(k, 0) });
-  return t("rate.mbit", { value: nf(k / 1000, k % 1000 ? 1 : 0) });
+  if (k < 1000) return nb(t("rate.kbit", { value: nf(k, 0) }));
+  return nb(t("rate.mbit", { value: nf(k / 1000, k % 1000 ? 1 : 0) }));
 }
 function span(s) {
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
@@ -554,7 +561,7 @@ function age(s) {
   return s < 60 ? rt.format(-s, "second") : s < 3600 ? rt.format(-Math.floor(s / 60), "minute") : rt.format(-Math.floor(s / 3600), "hour");
 }
 const clock = s => nf(Math.floor(s / 60), 0) + ":" + new Intl.NumberFormat(lang, { minimumIntegerDigits: 2 }).format(s % 60);
-const day = iso => iso ? new Date(iso).toLocaleDateString(lang, { day: "numeric", month: "short" }) : "";
+const day = iso => iso ? nb(new Date(iso).toLocaleDateString(lang, { day: "numeric", month: "short" })) : "";
 const stamp = iso => new Date(iso).toLocaleString(lang, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const host = endpoint => (endpoint || "").replace(/:\d+$/, "");
 
@@ -578,6 +585,14 @@ function button(text, cls, fn) {
   const b = el("button", cls, text);
   b.type = "button";
   b.addEventListener("click", ev => { ev.stopPropagation(); fn(); });
+  return b;
+}
+// An icon button whose words are its spoken label and tooltip.
+function iconButton(name, label, cls, fn) {
+  const b = button("", cls, fn);
+  b.append(icon(name));
+  b.setAttribute("aria-label", label);
+  b.title = label;
   return b;
 }
 function row(label, value) {
@@ -770,7 +785,7 @@ function renderProfiles() {
       el("div", "sub ell num", p.summary ? host(p.summary.endpoint) + " · " + p.summary.address : t("vpn.unreadable")));
     r.append(mark, txt);
     if (editing) {
-      r.append(button(t("vpn.rename"), "mini", () => renameProfile(p)), button(t("vpn.delete"), "mini danger", () => deleteProfile(p)));
+      r.append(iconButton("pencil", t("vpn.rename"), "mini", () => renameProfile(p)), iconButton("trash", t("vpn.delete"), "mini danger", () => deleteProfile(p)));
     } else {
       r.addEventListener("click", () => useProfile(p));
     }
@@ -951,6 +966,16 @@ function renderDevices() {
   if (openMac && $("devsheet").open) renderSheet();
 }
 
+// Text kept in its own direction inside a line (a band, a speed): a right-to-left line keeps its order.
+const bdi = text => el("bdi", "", text);
+// Where a device is: its band (or interface) and guest, each isolated, joined by " · "; offline when it is not here.
+function wherePieces(c) {
+  if (!c.online) return [t("dev.offline")];
+  const band = has("band." + c.band) ? t("band." + c.band) : c.iface;
+  const parts = [bdi(band)];
+  if (c.guest) parts.push(" · ", t("dev.guest"));
+  return parts;
+}
 function deviceRow(c) {
   const r = el("button", "row dev" + (c.online ? "" : " off"));
   r.type = "button";
@@ -959,16 +984,14 @@ function deviceRow(c) {
   const txt = el("span", "k");
   const name = el("div", "name");
   name.append(el("span", "", devName(c)));
-  if (limited(c)) { const s = el("span", "tort"); s.title = t("dev.limited"); s.setAttribute("aria-label", t("dev.limited")); s.append(icon("tort")); name.append(s); }
   const sub = el("div", "sub num");
-  const where = c.online ? [t("band." + c.band) !== "band." + c.band ? t("band." + c.band) : c.iface, c.guest ? t("dev.guest") : ""].filter(Boolean).join(" · ") : t("dev.offline");
   if (isSelf(c)) sub.append(el("span", "me", t("dev.me")));
-  sub.append(where + " · " + t("dev.month", { amount: bytes(total(c.month)) }));
+  sub.append(...wherePieces(c), " · " + t("dev.month", { amount: bytes(total(c.month)) }));
   txt.append(name, sub);
   r.append(ic, txt);
   if (fast(c)) {
     const sp = el("span", "speed num");
-    sp.append(el("div", "", "↓ " + rate(c.down_bytes_per_s)), el("div", "", "↑ " + rate(c.up_bytes_per_s)));
+    sp.append(el("div", "", "↓\u00a0" + rate(c.down_bytes_per_s)), el("div", "", "↑\u00a0" + rate(c.up_bytes_per_s)));
     r.append(sp);
   }
   r.append(icon("chev", "chev"));
@@ -1005,9 +1028,10 @@ function renderSheet(force) {
   ic.style.background = c.online ? "" : "var(--fill)";
   ic.style.color = c.online ? "" : "var(--faint)";
   $("devtitle").textContent = devName(c);
-  const where = c.online ? [t("band." + c.band) !== "band." + c.band ? t("band." + c.band) : c.iface, c.guest ? t("dev.guest") : ""].filter(Boolean).join(" · ") : t("dev.offline");
-  $("devsub").textContent = (isSelf(c) ? t("dev.me") + " · " : "") + where + (fast(c) ? " · ↓ " + rate(c.down_bytes_per_s) + " ↑ " + rate(c.up_bytes_per_s) : "");
-  const both = a => "↓ " + bytes(a.down) + "   ↑ " + bytes(a.up);
+  const where = wherePieces(c);
+  $("devsub").replaceChildren(...(isSelf(c) ? [t("dev.me") + " · "] : []), ...where,
+    ...(fast(c) ? [" · ", bdi("↓\u00a0" + rate(c.down_bytes_per_s) + " ↑\u00a0" + rate(c.up_bytes_per_s))] : []));
+  const both = a => "↓\u00a0" + bytes(a.down) + "   ↑\u00a0" + bytes(a.up);
   const reset = button(t("dev.reset"), "row danger", () => resetDevice(c));
   const l = devices.limits || {};
   const speedFoot = [l.state === "paused" ? t("dev.paused." + l.reason) : "", isSelf(c) ? t("dev.ownrule") : ""].filter(Boolean).join(" ");

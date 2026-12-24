@@ -57,7 +57,8 @@ with your language and keep everything else as it is.
 
 ## Where each string shows
 
-"Tight" marks a place with little room on a phone (390 pt wide); the number is the most characters that fit.
+"Tight" marks a place with little room on a phone (390 pt wide); the number is the most characters that fit on one
+line. The page wraps longer text onto a second line, so a longer word is not an error, but the shorter reads better.
 
 ### Everywhere
 
