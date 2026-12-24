@@ -33,7 +33,7 @@ func (logDesktop) DeviceManager() error      { fmt.Println("demo: device manager
 
 func main() {
 	fakeworld.RunAdbIfChild()
-	scenario := flag.String("scenario", "fresh", "fresh, searching, legacy, current, repair, nocall, setrefused, untested, unsupported, norouter, charge, permission, problems, conflicts, lockout, download, windows, notback")
+	scenario := flag.String("scenario", "fresh", "fresh, searching, legacy, current, repair, nocall, setrefused, untested, unsupported, norouter, charge, permission, problems, conflicts, lockout, download, windows, notback, blocked, slowreboot")
 	goos := flag.String("os", runtime.GOOS, "the computer the page pretends to run on (darwin, windows, linux)")
 	browser := flag.Bool("browser", false, "open the page in the default browser")
 	flag.Parse()
@@ -67,7 +67,9 @@ func main() {
 		w.Conflicts = []string{"openu60", "dropbear"}
 	case "lockout":
 		w.FailsLeft = 2
-	case "notback":
+	case "blocked":
+		w.RefuseBrowsers = true
+	case "notback", "slowreboot":
 		w.RebootDelay = time.Hour
 	}
 	if *scenario == "windows" {
@@ -122,6 +124,8 @@ func main() {
 		cfg.Fetcher = slowDownload(state, exe)
 	case "searching":
 		cfg.Timing.Request = time.Hour
+	case "slowreboot":
+		cfg.Timing.RebootUp = time.Hour
 	case "windows":
 		cfg.Fetcher = fakeDriver(state)
 	}

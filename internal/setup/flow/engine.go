@@ -78,6 +78,7 @@ type Step struct {
 	ID    string `json:"id"`
 	State string `json:"state"` // todo, active, done, failed, skipped
 	Note  string `json:"note,omitempty"`
+	Since int64  `json:"since,omitempty"` // Unix ms when the step became active: the page shows the time spent
 }
 
 // Problem is an error to show: a catalog key and, for the details fold, the

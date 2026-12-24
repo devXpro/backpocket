@@ -73,6 +73,10 @@ type World struct {
 	// Backpocket on :9191 when the stock web is up.
 	BP        string // BPNone, BPLegacy or BPCurrent
 	BPVersion string
+	// RefuseBrowsers drops browser requests (a Mozilla user agent) on :9191,
+	// as macOS does for a browser without Local Network permission. Setup's
+	// own Go client still gets through.
+	RefuseBrowsers bool
 
 	// Logs, for assertions: ubus calls over HTTP and adb invocations.
 	UbusLog []string
@@ -311,6 +315,9 @@ func (w *World) ExpireSessions() {
 func (w *World) serveBP(rw http.ResponseWriter, r *http.Request) {
 	w.Lock()
 	kind, version, down, password := w.BP, w.BPVersion, w.Unreachable, w.Password
+	if w.RefuseBrowsers && strings.Contains(r.UserAgent(), "Mozilla") {
+		down = true
+	}
 	w.Unlock()
 	if down || kind == BPNone {
 		drop(rw)
