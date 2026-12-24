@@ -175,10 +175,10 @@ func (c *Client) Batch(ctx context.Context, sid string, calls ...Call) ([]Result
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 	req.Header.Set("Origin", c.Base)
 	req.Header.Set("Referer", c.Base+"/")
-	req.Header.Set("Z-Mode", "1")
-	if len(calls) > 0 {
-		req.Header.Set("Z-Tag", calls[0].Method)
-	}
+	// No Z-Mode or Z-Tag: on the owner's B02 any signed-in call carrying "Z-Mode: 1" and "Z-Tag" is refused with
+	// -32002 "Access denied", even with a valid session (measured live 2026-12-24), while the same call without them
+	// goes through. The stock page's own scripts and the known working tools (open-u60-pro's setup.sh, openadb) send
+	// none either.
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return nil, err

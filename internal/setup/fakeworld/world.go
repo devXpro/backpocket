@@ -160,6 +160,9 @@ func (w *World) serveStock(rw http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// stockAnonymous is the session id of a caller that hasn't signed in.
+const stockAnonymous = "00000000000000000000000000000000"
+
 type rpcReq struct {
 	ID     int   `json:"id"`
 	Params []any `json:"params"`
@@ -185,6 +188,12 @@ func (w *World) serveUbus(rw http.ResponseWriter, r *http.Request) {
 		obj, _ := q.Params[1].(string)
 		method, _ := q.Params[2].(string)
 		args, _ := q.Params[3].(map[string]any)
+		// B02 refuses a signed-in call that carries "Z-Mode: 1", valid session or not (measured live 2026-12-24).
+		if r.Header.Get("Z-Mode") == "1" && sid != stockAnonymous {
+			out = append(out, map[string]any{"jsonrpc": "2.0", "id": q.ID,
+				"error": map[string]any{"code": -32002, "message": "Access denied"}})
+			continue
+		}
 		if method == "web_login" {
 			w.Lock()
 			delay := w.LoginDelay
