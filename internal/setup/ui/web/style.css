@@ -499,3 +499,16 @@ dialog.about .btn { min-height: 44px; }
 .btn.small svg { width: 16px; height: 16px; }
 .app b { color: var(--text); font-size: 15.5px; }
 .row2 .btn { font-size: 15px; min-height: 48px; padding: 0 14px; }
+
+/* Can the browser reach the router; the restart wait */
+.reach { display: grid; gap: 10px; }
+.reach-wait { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; color: var(--muted); font-size: 15px; }
+.mini-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--mint); animation: spin 0.9s linear infinite; }
+.reach .callout { text-align: left; }
+.reach .callout b { display: block; margin-bottom: 4px; color: var(--text); }
+.reach .callout p { margin: 0 0 8px; }
+.small-list { margin: 6px 0 8px; gap: 6px; font-size: 14px; }
+.small-list li::before { width: 22px; height: 22px; font-size: 12px; }
+.wait-note p + p { margin-top: 6px; }
+.wait-note .elapsed b { font-variant-numeric: tabular-nums; color: var(--text); }
+.wait-note .late { color: var(--amber); }

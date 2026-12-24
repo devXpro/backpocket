@@ -116,6 +116,15 @@ instance's page (address kept in `<user cache>/Backpocket Setup/instance.url`, m
 `LSUIElement` (no Dock icon); because a second double-click on a running `.app` only activates it, the page is the
 way back while it runs.
 
+**Links into the router.** Before "Open Backpocket" (the Done screen, and Home when Backpocket runs) the page checks
+that the browser itself can reach it: `fetch('http://<router>:9191/', {mode: 'no-cors'})` with a 4 s timeout (the
+CSP's `connect-src` allows `http:` for this). On macOS 15+ a browser needs Local Network permission, and the probe
+also makes macOS ask. If it fails on macOS, the button gives way to the steps (System Settings → Privacy & Security →
+Local Network, turn on the browser, named from its user agent) and Check Again; elsewhere, a hint about the router's
+Wi-Fi or USB, firewalls and VPNs. While the router restarts, the page shows the time spent ("Restarting takes 1–2
+minutes…", and after 3 minutes a hint to check the router's screen). A tab whose Setup has quit says so after 10 s of
+failed reconnects instead of spinning.
+
 **Languages:** `web/i18n/en.json` and `ru.json`. Add a language by adding `<code>.json` with the same keys and its
 name in `LANGS` in `app.js`; the catalog test checks that every catalog has every key and that no text says "root".
 
@@ -171,4 +180,5 @@ redaction), untested firmware, an unsupported model, stale answers. No network, 
 
 Demo scenarios (`-scenario`): `fresh`, `searching`, `legacy`, `current`, `repair`, `nocall`, `setrefused`,
 `untested`, `unsupported`, `norouter`, `charge`, `permission`, `problems`, `conflicts`, `lockout`, `download`,
-`windows`, `notback`. The fake admin password is `admin-pass`.
+`windows`, `notback`, `blocked` (the browser is refused, as without Local Network permission), `slowreboot`.
+The fake admin password is `admin-pass`.

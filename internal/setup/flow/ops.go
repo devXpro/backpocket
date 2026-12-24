@@ -33,6 +33,9 @@ func (st *steps) set(id, state, note string) {
 	for i := range st.list {
 		if st.list[i].ID == id {
 			st.list[i].State, st.list[i].Note = state, note
+			if state == "active" {
+				st.list[i].Since = time.Now().UnixMilli()
+			}
 		}
 	}
 	list := st.copy()

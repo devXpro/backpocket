@@ -808,3 +808,28 @@ func TestDebugAlreadyOnStopLeavesItOn(t *testing.T) {
 		t.Fatalf("usb %q, sets %v", h.w.USBMode, h.w.USBSets)
 	}
 }
+
+// The page shows how long the router has been restarting: the active step
+// carries when it started.
+func TestActiveStepCarriesItsStart(t *testing.T) {
+	h := newHarness(t, nil)
+	h.connect("install")
+	h.answer(h.expect("ready"), "install", withOption("autoUpdatesOff", true))
+	start := time.Now().Add(-time.Second).UnixMilli()
+	timeout := time.After(30 * time.Second)
+	for {
+		select {
+		case st := <-h.states:
+			for _, s := range st.Steps {
+				if s.ID == "online" && s.State == "active" {
+					if s.Since < start || s.Since > time.Now().UnixMilli() {
+						t.Fatalf("online since %d, now %d", s.Since, time.Now().UnixMilli())
+					}
+					return
+				}
+			}
+		case <-timeout:
+			t.Fatal("never saw the router restarting")
+		}
+	}
+}

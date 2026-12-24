@@ -155,8 +155,10 @@ func (s *Server) Handler() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
+		// connect-src allows plain http too: the page checks that this browser
+		// can reach Backpocket on the router (macOS Local Network permission).
 		w.Header().Set("Content-Security-Policy",
-			"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'")
+			"default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' http:; frame-ancestors 'none'")
 		mux.ServeHTTP(w, r)
 	})
 }

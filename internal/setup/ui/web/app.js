@@ -15,7 +15,6 @@
   let pending = false;
   let kind = 'install';
   let lockTimer = null;
-  let errorsSince = 0;
   let closed = false;
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -93,12 +92,97 @@
 
   function stepsList(steps) {
     if (!steps) return '';
-    return '<ol class="steps">' + steps.map((s) => {
+    let html = '<ol class="steps">' + steps.map((s) => {
       let label = t('step.' + s.id);
       if (s.id === 'files' && state.data && state.data.copy === false) label = t('step.files.keep');
       const mark = s.state === 'done' ? I.check : s.state === 'failed' ? I.x : '';
       return `<li class="s-${esc(s.state)}"><span class="sdot">${mark}</span><span class="slabel">${esc(label)}</span></li>`;
     }).join('') + '</ol>';
+    // The router is restarting: the Mac's USB network takes a while to come
+    // back, and a quiet minute looks like a dead router.
+    const online = steps.find((s) => s.id === 'online' && s.state === 'active');
+    if (online) {
+      const since = online.since || Date.now();
+      html += `<div class="callout info wait-note">${I.info}<div><p>${T('wait.restart')}</p>` +
+        `<p class="elapsed">${T('wait.elapsed')} <b data-since="${since}">${fmtTime((Date.now() - since) / 1000)}</b></p>` +
+        `<p class="late" data-late="${since}" hidden>${T('wait.late')}</p></div></div>`;
+    }
+    return html;
+  }
+
+  // Ticks every second: elapsed times, and the late hint after 3 minutes.
+  setInterval(() => {
+    for (const el of document.querySelectorAll('[data-since]')) {
+      el.textContent = fmtTime((Date.now() - Number(el.dataset.since)) / 1000);
+    }
+    for (const el of document.querySelectorAll('[data-late]')) {
+      el.hidden = Date.now() - Number(el.dataset.late) < 180000;
+    }
+  }, 1000);
+
+  // ---------- Can this browser reach the router? ----------
+  // macOS 15+ blocks each app's local network access until the user allows it
+  // (System Settings → Privacy & Security → Local Network): the browser then
+  // can't open Backpocket's page even though Setup reached it. The probe also
+  // makes macOS ask, when the user hasn't decided yet.
+  const reach = {}; // url -> 'checking' | 'ok' | 'blocked'
+
+  function browserName() {
+    const ua = navigator.userAgent;
+    const brands = ((navigator.userAgentData && navigator.userAgentData.brands) || []).map((b) => b.brand).join(' ');
+    if (/Edg\//.test(ua)) return 'Microsoft Edge';
+    if (/\bArc\b/.test(brands)) return 'Arc';
+    if (/Firefox\//.test(ua)) return 'Firefox';
+    if (/OPR\//.test(ua)) return 'Opera';
+    if (/Chrome\//.test(ua)) return 'Google Chrome';
+    if (/Safari\//.test(ua)) return 'Safari';
+    return '';
+  }
+
+  async function probe(url) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 4000);
+    try {
+      await fetch(url.replace(/\/$/, '') + '/', { mode: 'no-cors', cache: 'no-store', signal: ctl.signal });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // routerLink is the "Open Backpocket" button, shown once the probe passed.
+  function routerLink(url, label) {
+    return `<div class="reach" data-url="${esc(url)}" data-label="${esc(label)}">${reachView(url, label)}</div>`;
+  }
+
+  function reachView(url, label) {
+    const st = reach[url] || 'checking';
+    if (st === 'ok') return `<a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener">${esc(label)}${I.external}</a>`;
+    if (st === 'checking') return `<div class="reach-wait"><span class="mini-spin"></span>${T('reach.checking')}</div>`;
+    const again = `<button type="button" class="btn primary" data-recheck="${esc(url)}">${I.refresh}${T('reach.again')}</button>`;
+    if (state && state.os === 'darwin') {
+      const b = browserName() || t('reach.your_browser');
+      return `<div class="callout warn">${I.lock}<div><b>${T('reach.mac.title')}</b><p>${T('reach.mac.body', { browser: b })}</p>` +
+        `<ol class="numbered small-list">${['step1', 'step2', 'step3'].map((k) => `<li><span>${T('reach.mac.' + k, { browser: b })}</span></li>`).join('')}</ol>` +
+        `<p class="muted small">${T('reach.mac.prompt', { browser: b })}</p></div></div>` + again;
+    }
+    return `<div class="callout warn">${I.alert}<div><b>${T('reach.other.title')}</b><p>${T('reach.other.body')}</p></div></div>` + again;
+  }
+
+  function wireReach() {
+    for (const el of document.querySelectorAll('#card .reach')) {
+      const url = el.dataset.url;
+      if (reach[url]) continue; // known, or a probe is on its way
+      reach[url] = 'checking';
+      probe(url).then((ok) => {
+        reach[url] = ok ? 'ok' : 'blocked';
+        for (const box of document.querySelectorAll('#card .reach')) {
+          if (box.dataset.url === url) box.innerHTML = reachView(url, box.dataset.label);
+        }
+      });
+    }
   }
 
   function progressBar(p) {
@@ -161,7 +245,7 @@
       let primary = '';
       if (st === 'absent') primary = btn('install', T('home.install'), 'primary', 'download');
       else if (st === 'legacy') primary = btn('update', T('home.update.legacy'), 'primary', 'sparkle');
-      else primary = `<a class="btn primary" href="${esc(r.url)}" target="_blank" rel="noopener">${T('home.open')}${I.external}</a>`;
+      else primary = routerLink(r.url, t('home.open'));
       body += primary;
       const tiles = [];
       if (has('repair')) tiles.push(tile('repair', 'wrench', T('home.repair'), T('home.repair.sub'), 'good'));
@@ -346,7 +430,7 @@
           `<a class="app" href="${APP_URL}" target="_blank" rel="noopener"><span class="ai">${I.phone}</span>` +
           `<span><b>${T('done.app_link')}</b><span>${T('done.app')}</span></span></a>` +
           `<p class="center muted small">${T('done.cable')}</p>`,
-        actions: `<a class="btn primary" href="${esc(d.url)}" target="_blank" rel="noopener">${T('done.open')}${I.external}</a>` +
+        actions: routerLink(d.url, t('done.open')) +
           btn('home', T('btn.home'), 'quiet'),
       };
     },
@@ -396,6 +480,9 @@
     const card = $('#card');
     const sameScreen = state.seq === shownSeq;
     if (sameScreen && INPUT_SCREENS.has(state.screen) && !force) return;
+    if (!sameScreen && !force) {
+      for (const k of Object.keys(reach)) if (reach[k] !== 'checking') delete reach[k]; // a new screen probes again
+    }
     const fn = screens[state.screen] || screens.failed;
     const view = fn(state);
     card.classList.toggle('static', sameScreen || !!force);
@@ -404,6 +491,7 @@
     for (const el of card.querySelectorAll('[data-width]')) el.style.width = el.dataset.width + '%';
     if (lockTimer && !sameScreen) { clearInterval(lockTimer); lockTimer = null; }
     if (view.after) view.after();
+    wireReach();
     shownSeq = state.seq;
     card.dataset.screen = state.screen;
     pending = false;
@@ -463,6 +551,13 @@
   }
 
   document.addEventListener('click', (e) => {
+    const again = e.target.closest('[data-recheck]');
+    if (again && $('#card').contains(again)) {
+      delete reach[again.dataset.recheck];
+      wireReach();
+      for (const box of document.querySelectorAll('#card .reach')) box.innerHTML = reachView(box.dataset.url, box.dataset.label);
+      return;
+    }
     const el = e.target.closest('[data-action]');
     if (el && $('#card').contains(el) && !el.disabled) {
       e.preventDefault();
@@ -514,24 +609,36 @@
   function showClosed() {
     closed = true;
     banner('');
+    if (lockTimer) { clearInterval(lockTimer); lockTimer = null; }
     $('#card').innerHTML = hero('brand', 'brand', T('app.closed.title'), T('app.closed.body'));
+    $('#card').dataset.screen = 'closed';
   }
 
+  // The stream is also how the page knows Setup still runs. When it drops,
+  // the browser retries on its own; after 10 s without Setup (or at once when
+  // the browser gives up), the tab says Setup was closed and stops waiting.
   function connect() {
     const es = new EventSource('/api/events?t=' + encodeURIComponent(token));
+    let giveUp = null;
+    const closeTab = () => {
+      clearTimeout(giveUp);
+      es.close();
+      showClosed();
+    };
     es.onmessage = (e) => {
-      errorsSince = 0;
+      clearTimeout(giveUp);
+      giveUp = null;
       banner('');
       state = JSON.parse(e.data);
       updateAbout();
       render();
     };
-    es.addEventListener('bye', () => { es.close(); showClosed(); });
+    es.addEventListener('bye', closeTab);
     es.onerror = () => {
       if (closed) return;
-      if (!errorsSince) errorsSince = Date.now();
-      if (Date.now() - errorsSince > 8000) { es.close(); showClosed(); return; }
+      if (es.readyState === EventSource.CLOSED) { closeTab(); return; }
       banner(t('app.reconnecting'));
+      if (!giveUp) giveUp = setTimeout(closeTab, 10000);
     };
   }
 
