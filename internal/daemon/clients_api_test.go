@@ -112,6 +112,34 @@ func TestClientsList(t *testing.T) {
 	}
 }
 
+// "self" marks the device whose IP sent the request (192.0.2.1 here) and no other.
+func TestClientsListMarksTheRequester(t *testing.T) {
+	e := withClients(t)
+	// 192.0.2.1 is other in the ARP table: not a listed device, so nothing is self and the field is absent.
+	if rec := e.do(req{method: http.MethodGet, path: "/api/v1/clients"}); strings.Contains(rec.Body.String(), `"self"`) {
+		t.Errorf("self without the requester among the devices: %s", rec.Body)
+	}
+	arp := "IP address HW type Flags HW address Mask Device\n192.0.2.1 0x1 0x2 aa:bb:cc:00:00:01 * br-lan\n"
+	if err := os.WriteFile(filepath.Join(e.dir, "arp"), []byte(arp), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.clientList().Clients; len(v) != 1 || v[0].MAC != phone || !v[0].Self {
+		t.Errorf("the requester's device is not self: %+v", v)
+	}
+	// Another IP never makes the phone self.
+	arp = "IP address HW type Flags HW address Mask Device\n192.0.2.9 0x1 0x2 aa:bb:cc:00:00:01 * br-lan\n"
+	if err := os.WriteFile(filepath.Join(e.dir, "arp"), []byte(arp), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if v := e.clientList().Clients; len(v) != 1 || v[0].Self {
+		t.Errorf("self for another IP's device: %+v", v)
+	}
+	// Reset and limit answer one Client without self.
+	if rec := e.json(http.MethodPost, "/api/v1/clients/reset", map[string]string{"mac": phone}); strings.Contains(rec.Body.String(), `"self"`) {
+		t.Errorf("reset says self: %s", rec.Body)
+	}
+}
+
 func TestClientsReset(t *testing.T) {
 	e := withClients(t)
 	for _, body := range []string{`{"mac":"nope"}`, `{}`, `not json`, `{"mac":"aa:bb:cc"}`} {

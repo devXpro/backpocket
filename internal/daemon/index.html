@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-1d79plfdwUQt0r4Wbs1R/dNVVQktxgiu1xPi0uWf19Y='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4ZKJI6JZgn4DTk4CRZ8crWFza5EKyXIgijc96naMfds='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Backpocket">
 <meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)">
@@ -505,7 +505,7 @@ const I18N = {
     "dev.traffic": "Traffic", "dev.today": "Today", "dev.thismonth": "This Month", "dev.since": "This Month counts from {0}.",
     "dev.reset": "Reset Counter", "dev.reset.m": "Today and This Month for {0} start again from zero.",
     "dev.speed": "Speed Limit", "dev.down": "Download", "dev.up": "Upload", "dev.nolimit": "No Limit",
-    "dev.ownrule": "The device you're using now can't go below 500 kbit/s and can't be blocked, so this page always reaches the router.",
+    "dev.ownrule": "This is the device you're using: its limits can't go below 500 kbit/s and it can't be blocked, so this page always reaches the router.",
     "dev.details": "Details", "dev.mac": "MAC address", "dev.band": "Wi-Fi",
     "dev.paused.stock_limit": "Speed limits are paused while the router's own Speed Limit is on.",
     "dev.paused.power_saving": "Speed limits are paused while Power Saving is on.",
@@ -603,7 +603,7 @@ const I18N = {
     "dev.traffic": "Трафик", "dev.today": "Сегодня", "dev.thismonth": "Этот месяц", "dev.since": "Этот месяц считается с {0}.",
     "dev.reset": "Сбросить счётчик", "dev.reset.m": "«Сегодня» и «Этот месяц» для {0} начнутся с нуля.",
     "dev.speed": "Ограничение скорости", "dev.down": "Загрузка", "dev.up": "Отдача", "dev.nolimit": "Без ограничений",
-    "dev.ownrule": "Устройство, с которого вы сейчас зашли, нельзя ограничить ниже 500 кбит/с и нельзя заблокировать: эта страница всегда достучится до роутера.",
+    "dev.ownrule": "Это устройство, с которого вы зашли: его нельзя ограничить ниже 500 кбит/с и нельзя заблокировать, так что эта страница всегда достучится до роутера.",
     "dev.details": "Подробности", "dev.mac": "MAC-адрес", "dev.band": "Wi-Fi",
     "dev.paused.stock_limit": "Ограничения скорости приостановлены, пока включено ограничение скорости самого роутера.",
     "dev.paused.power_saving": "Ограничения скорости приостановлены, пока включено энергосбережение.",
@@ -1043,9 +1043,10 @@ const steps = [0, 100, 256, 500, 1000, 2000, 5000, 10000, 20000, 50000]; // kbit
 let devices = null, devBusy = false, openMac = "";
 let sortBy = "usage";
 try { sortBy = localStorage.getItem("bp.sort") === "name" ? "name" : "usage"; } catch (e) {}
-// The API names the requester's own device only through its 500 kbit/s floor; remember it once seen.
+// The API marks the requester's own device with "self"; older builds tell it only through its 500 kbit/s floor, remembered once seen.
 let ownMac = "";
 try { ownMac = sessionStorage.getItem("bp.own") || ""; } catch (e) {}
+const isSelf = c => !!c.self || c.mac === ownMac;
 
 async function loadDevices() {
   if (document.hidden || view !== "app" || section !== "devices") return;
@@ -1109,7 +1110,7 @@ function deviceRow(c) {
   if (limited(c)) { const s = el("span", "tort"); s.title = t("dev.limited"); s.setAttribute("aria-label", t("dev.limited")); s.append(icon("tort")); name.append(s); }
   const sub = el("div", "sub num");
   const where = c.online ? [t("band." + c.band) !== "band." + c.band ? t("band." + c.band) : c.iface, c.guest ? t("dev.guest") : ""].filter(Boolean).join(" · ") : t("dev.offline");
-  if (c.mac === ownMac) sub.append(el("span", "me", t("dev.me")));
+  if (isSelf(c)) sub.append(el("span", "me", t("dev.me")));
   sub.append(where + " · " + t("dev.month", bytes(total(c.month))));
   txt.append(name, sub);
   r.append(ic, txt);
@@ -1129,7 +1130,7 @@ function limitSelect(c, dir, label) {
   s.className = "v";
   s.style.cssText = "border:0;background:none;color:var(--accent);font-size:16px;min-height:44px;text-align:right;cursor:pointer;max-width:60%";
   const cur = c.limit ? c.limit[dir + "_kbps"] || 0 : 0;
-  const floor = c.mac === ownMac ? 500 : 0;
+  const floor = isSelf(c) ? 500 : 0;
   let values = steps.filter(v => v === 0 || v >= floor);
   if (!values.includes(cur)) values = values.concat([cur]).sort((a, b) => a - b);
   for (const v of values) {
@@ -1153,11 +1154,11 @@ function renderSheet(force) {
   ic.style.color = c.online ? "" : "var(--faint)";
   $("devtitle").textContent = devName(c);
   const where = c.online ? [t("band." + c.band) !== "band." + c.band ? t("band." + c.band) : c.iface, c.guest ? t("dev.guest") : ""].filter(Boolean).join(" · ") : t("dev.offline");
-  $("devsub").textContent = (c.mac === ownMac ? t("dev.me") + " · " : "") + where + (fast(c) ? " · ↓ " + rate(c.down_bytes_per_s) + " ↑ " + rate(c.up_bytes_per_s) : "");
+  $("devsub").textContent = (isSelf(c) ? t("dev.me") + " · " : "") + where + (fast(c) ? " · ↓ " + rate(c.down_bytes_per_s) + " ↑ " + rate(c.up_bytes_per_s) : "");
   const both = a => "↓ " + bytes(a.down) + "   ↑ " + bytes(a.up);
   const reset = button(t("dev.reset"), "row danger", () => resetDevice(c));
   const l = devices.limits || {};
-  const speedFoot = [l.state === "paused" ? t("dev.paused." + l.reason) : "", t("dev.ownrule")].filter(Boolean).join(" ");
+  const speedFoot = [l.state === "paused" ? t("dev.paused." + l.reason) : "", isSelf(c) ? t("dev.ownrule") : ""].filter(Boolean).join(" ");
   $("devbody").replaceChildren(
     group(t("dev.traffic"), [row(t("dev.today"), both(c.today)), row(t("dev.thismonth"), both(c.month)), reset],
       c.counting_since ? t("dev.since", stamp(c.counting_since)) : ""),

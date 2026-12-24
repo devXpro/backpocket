@@ -59,7 +59,7 @@ func TestFakeAPI(t *testing.T) {
 	if c, v := call("GET", "/api/v1/status", "", false); c != http.StatusOK || v["state"] != "connected" {
 		t.Errorf("status: %d %v", c, v)
 	}
-	if c, v := call("GET", "/api/v1/clients", "", false); c != http.StatusOK || len(v["clients"].([]any)) != 8 {
+	if c, v := call("GET", "/api/v1/clients", "", false); c != http.StatusOK || len(v["clients"].([]any)) != 8 || v["clients"].([]any)[0].(map[string]any)["self"] != true {
 		t.Errorf("clients: %d", c)
 	}
 	if c, v := call("POST", "/api/v1/clients/limit", `{"mac":"`+f.ownMAC+`","down_kbps":100,"up_kbps":0}`, true); c != http.StatusBadRequest || v["min_kbps"] != 500.0 {

@@ -48,6 +48,7 @@ type client struct {
 	Month    amount  `json:"month"`
 	Since    string  `json:"counting_since"`
 	Limit    *limit  `json:"limit,omitempty"`
+	Self     bool    `json:"self,omitempty"` // only in the list, as on the router
 	baseDown float64 // typical speed, bytes/s
 	baseUp   float64
 }
@@ -396,7 +397,12 @@ func (f *fake) handler(pagePath string, logger *log.Logger) http.Handler {
 	}))
 	mux.HandleFunc("GET /api/v1/clients", f.read(func(w http.ResponseWriter, _ *http.Request) {
 		f.step()
-		writeJSON(w, http.StatusOK, map[string]any{"interval_s": 2, "limits": f.limits, "clients": f.clients})
+		list := make([]client, len(f.clients))
+		for i, c := range f.clients {
+			list[i] = *c
+			list[i].Self = c.MAC == f.ownMAC // the page is "used from" the iPhone
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"interval_s": 2, "limits": f.limits, "clients": list})
 	}))
 	mux.HandleFunc("POST /api/v1/clients/reset", f.write(true, func(w http.ResponseWriter, r *http.Request) {
 		c := f.client(w, r, nil)

@@ -78,6 +78,7 @@ type View struct {
 	Month         Amount `json:"month"`
 	CountingSince string `json:"counting_since"`
 	Limit         *Limit `json:"limit,omitempty"`
+	Self          bool   `json:"self,omitempty"` // the device sending the request; set by the API's list only
 }
 
 // entry is one MAC's persisted record.
