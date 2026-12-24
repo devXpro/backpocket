@@ -142,8 +142,9 @@ the problem `rclocal_unusual`.
 Every other line stays byte for byte (line endings, trailing spaces, a missing final newline; the one exception: when
 the hook is appended to a file whose last line has no newline, that line gets one). A changed rc.local is written
 atomically: a temporary file in `/etc`, synced, renamed over `/etc/rc.local`, `/etc` synced; the mode stays, and
-`restorecon /etc/rc.local` puts its SELinux label back where `restorecon` exists (SELinux enforces on B02). A copy of
-the file as it was goes to `/data/backpocket/rc.local.bak` first (install and remove). Running a command twice
+`restorecon /etc/rc.local` puts its SELinux label back where `restorecon` exists (B02's boot script runs
+`setenforce 0`, so SELinux is permissive there, but the label is kept right anyway). A copy of the file as it was
+goes to `/data/backpocket/rc.local.bak` first (install and remove). Running a command twice
 changes nothing the second time. A firmware update replaces rc.local and so removes the hook: run `hook install`
 again (Repair).
 
