@@ -13,6 +13,8 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -22,6 +24,8 @@ import (
 
 // The data is made up: example.net names, documentation addresses and
 // locally administered MACs, so screenshots show nothing real.
+
+var langFile = regexp.MustCompile(`^[A-Za-z-]+\.json$`)
 
 var updateStates = []string{"idle", "checking", "available", "downloading", "installing", "failed", "rolled_back", "needs_setup"}
 
@@ -273,6 +277,18 @@ func (f *fake) handler(pagePath string, logger *log.Logger) http.Handler {
 			logger.Printf("the page's CSP does not allow its script: put script-src '%s' in the meta tag (go test ./internal/daemon says so too)", h)
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(b)
+	})
+	// The strings sit next to the page, as in the daemon: web/i18n/<lang>.json, read on every request.
+	mux.HandleFunc("GET /i18n/{file}", func(w http.ResponseWriter, r *http.Request) {
+		name := r.PathValue("file")
+		b, err := os.ReadFile(filepath.Join(filepath.Dir(pagePath), "web", "i18n", name))
+		if err != nil || !langFile.MatchString(name) {
+			writeError(w, http.StatusNotFound, "not_found", "not found")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(b)
 	})

@@ -3,7 +3,7 @@
 package daemon
 
 import (
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +39,11 @@ type Verifier interface{ Verify(password string) error }
 
 //go:embed index.html
 var indexHTML []byte
+
+// i18nFS holds the page's strings, one JSON file per language (web/i18n/README.md).
+//
+//go:embed web/i18n/*.json
+var i18nFS embed.FS
 
 // ErrNoProfile means the tunnel is to be on while no profile is active.
 var ErrNoProfile = errors.New("no profile selected")
@@ -354,6 +359,17 @@ func (d *Daemon) HandlerFor(hostOK func(host string) bool) http.Handler {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
 		_, _ = w.Write(indexHTML)
+	})
+	// The page's strings per language, same origin and no session: the sign-in form needs them too.
+	mux.HandleFunc("GET /i18n/{file}", func(w http.ResponseWriter, r *http.Request) {
+		b, err := i18nFS.ReadFile("web/i18n/" + r.PathValue("file"))
+		if err != nil {
+			writeError(w, http.StatusNotFound, "not_found", "not found")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		_, _ = w.Write(b)
 	})
 	mux.HandleFunc("POST /api/v1/login", func(w http.ResponseWriter, r *http.Request) {
 		if !d.csrfOK(w, r) {

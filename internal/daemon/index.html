@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-4ZKJI6JZgn4DTk4CRZ8crWFza5EKyXIgijc96naMfds='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-LGCl0Eeibo8dRviSbPTcxbjeI/LiSkCJEHenE6zCyag='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Backpocket">
 <meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)">
@@ -45,7 +45,7 @@ svg.i { width:22px; height:22px; flex:none; fill:none; stroke:currentColor; stro
 .nav { display:flex; }
 .nav a { display:flex; align-items:center; gap:12px; color:var(--dim); text-decoration:none; border-radius:12px; min-height:44px; }
 .nav a[aria-current="page"] { color:var(--accent); }
-.nav .dot { width:8px; height:8px; border-radius:50%; margin-left:auto; background:transparent; }
+.nav .dot { width:8px; height:8px; border-radius:50%; margin-inline-start:auto; background:transparent; }
 .nav .dot.ok { background:var(--ok); } .nav .dot.wait { background:var(--wait); }
 .brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:18px; letter-spacing:-.01em; }
 .logo { width:32px; height:32px; border-radius:9px; background:linear-gradient(160deg,#103049,#04101c); box-shadow:inset 0 0 0 1px rgba(59,227,178,.22); display:grid; place-items:center; flex:none; }
@@ -74,7 +74,7 @@ h1 { font-size:34px; line-height:1.15; font-weight:700; letter-spacing:-.02em; m
 }
 @media (min-width: 900px) {
   #app { display:grid; grid-template-columns:260px 1fr; }
-  .nav { position:sticky; top:0; height:100vh; flex-direction:column; gap:4px; padding:28px 16px 20px; border-right:1px solid var(--line); }
+  .nav { position:sticky; top:0; height:100vh; flex-direction:column; gap:4px; padding:28px 16px 20px; border-inline-end:1px solid var(--line); }
   .nav .brand { margin:0 8px 26px; }
   .nav a { padding:0 12px; font-weight:500; font-size:15px; color:var(--text); }
   .nav a:hover { background:var(--fill); }
@@ -96,13 +96,13 @@ h1 { font-size:34px; line-height:1.15; font-weight:700; letter-spacing:-.02em; m
 .gh button { text-transform:none; letter-spacing:0; font-size:15px; font-weight:500; }
 .foot { margin:7px 16px 0; color:var(--dim); font-size:13px; }
 .row { display:flex; align-items:center; gap:12px; min-height:48px; padding:11px 16px; position:relative; }
-.row + .row::before, #scheck::before, #addbtn::before { content:""; position:absolute; top:0; left:16px; right:0; border-top:1px solid var(--line); }
+.row + .row::before, #scheck::before, #addbtn::before { content:""; position:absolute; top:0; inset-inline:16px 0; border-top:1px solid var(--line); }
 .row .k { flex:1; min-width:0; }
-.row .v { color:var(--dim); text-align:right; min-width:0; overflow-wrap:anywhere; }
+.row .v { color:var(--dim); text-align:end; min-width:0; overflow-wrap:anywhere; }
 .sub { color:var(--dim); font-size:13px; }
 .ell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 a.row { text-decoration:none; }
-button.row { width:100%; border:0; background:none; text-align:left; font-size:16px; }
+button.row { width:100%; border:0; background:none; text-align:start; font-size:16px; }
 button.row:hover:not(:disabled) { background:var(--fill); }
 .link { border:0; background:none; color:var(--accent); padding:0; font-weight:500; min-height:44px; }
 .link.danger, .row.danger { color:var(--err); }
@@ -117,7 +117,7 @@ input[type=text], input[type=password], textarea { width:100%; min-height:48px; 
        background:var(--fill); outline:none; font-size:17px; }
 input[type=text]:focus, input[type=password]:focus, textarea:focus { border-color:var(--accent); }
 textarea { min-height:150px; font:13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; resize:vertical; }
-label.f { display:block; font-size:13px; color:var(--dim); margin:0 0 6px 2px; }
+label.f { display:block; font-size:13px; color:var(--dim); margin-block:0 6px; margin-inline:2px 0; }
 .msg { color:var(--err); font-size:14px; min-height:0; margin:10px 2px 0; overflow-wrap:anywhere; }
 .msg:empty { display:none; }
 .note { padding:12px 14px; border-radius:12px; font-size:14px; background:var(--wait-bg); color:var(--text); margin:0 0 14px; }
@@ -131,11 +131,11 @@ label.f { display:block; font-size:13px; color:var(--dim); margin:0 0 6px 2px; }
 @media (prefers-color-scheme: dark) { .seg button[aria-pressed="true"] { background:#24384d; } }
 .seg.full { display:flex; } .seg.full button { flex:1; }
 .sw { position:relative; width:51px; height:31px; flex:none; border:0; padding:0; border-radius:16px; background:var(--fill); transition:background .2s; }
-.sw::after { content:""; position:absolute; left:2px; top:2px; width:27px; height:27px; border-radius:50%; background:#fff; box-shadow:0 2px 4px rgba(0,0,0,.2); transition:transform .2s; }
+.sw::after { content:""; position:absolute; inset-inline-start:2px; top:2px; width:27px; height:27px; border-radius:50%; background:#fff; box-shadow:0 2px 4px rgba(0,0,0,.2); transition:transform .2s; }
 .sw[aria-checked="true"] { background:var(--mint); }
 .sw[aria-checked="true"]::after { transform:translateX(20px); }
 .sw.big { width:72px; height:42px; border-radius:21px; }
-.sw.big::after { width:36px; height:36px; left:3px; top:3px; }
+.sw.big::after { width:36px; height:36px; inset-inline-start:3px; top:3px; }
 .sw.big[aria-checked="true"]::after { transform:translateX(30px); }
 @media (prefers-color-scheme: light) { .sw[aria-checked="false"] { background:#dde2e8; } }
 @media (prefers-color-scheme: dark) { .sw[aria-checked="false"] { background:#2b3e53; } }
@@ -151,14 +151,14 @@ label.f { display:block; font-size:13px; color:var(--dim); margin:0 0 6px 2px; }
 .st-ok .hero .title { color:var(--ok); } .st-wait .hero .title { color:var(--wait); }
 .tiles { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--line); }
 .tile { padding:12px 18px; min-width:0; }
-.tile:nth-child(odd) { border-right:1px solid var(--line); }
+.tile:nth-child(odd) { border-inline-end:1px solid var(--line); }
 .tile:nth-child(n+3) { border-top:1px solid var(--line); }
 .tile .sub { margin-bottom:2px; }
-.tile .val { font-size:17px; font-weight:600; overflow-wrap:anywhere; }
+.tile .val { font-size:17px; font-weight:600; overflow-wrap:break-word; }
 @media (min-width: 700px) {
   .tiles { grid-template-columns:repeat(4, 1fr); }
-  .tile { border-right:1px solid var(--line); border-top:0 !important; }
-  .tile:last-child { border-right:0; }
+  .tile { border-inline-end:1px solid var(--line); border-top:0 !important; }
+  .tile:last-child { border-inline-end:0; }
 }
 .kill { display:flex; gap:12px; align-items:flex-start; padding:13px 18px; border-top:1px solid var(--line); }
 .kill svg.i { margin-top:1px; color:var(--dim); }
@@ -171,7 +171,7 @@ label.f { display:block; font-size:13px; color:var(--dim); margin:0 0 6px 2px; }
 
 /* Devices */
 .toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 16px; flex-wrap:wrap; }
-.toolbar .sub { margin-left:4px; }
+.toolbar .sub { margin-inline-start:4px; }
 .dev { cursor:pointer; }
 .dicon { width:38px; height:38px; border-radius:10px; display:grid; place-items:center; flex:none; color:#fff; background:var(--dev); }
 .dicon svg.i { width:21px; height:21px; }
@@ -180,9 +180,9 @@ label.f { display:block; font-size:13px; color:var(--dim); margin:0 0 6px 2px; }
 .dev .name > span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .tort { color:#e88a00; display:inline-flex; } .tort svg.i { width:18px; height:18px; }
 .me { font-size:11px; font-weight:600; color:var(--accent); background:rgba(59,227,178,.14); padding:2px 7px; border-radius:6px; white-space:nowrap; }
-.speed { color:var(--dim); font-size:13px; text-align:right; line-height:1.35; white-space:nowrap; }
+.speed { color:var(--dim); font-size:13px; text-align:end; line-height:1.35; white-space:nowrap; }
 .chev { color:var(--faint); width:16px; height:16px; }
-.dev .sub .me { margin-right:6px; }
+.dev .sub .me { margin-inline-end:6px; }
 @media (max-width: 759px) { .dev .chev { display:none; } }
 .empty { color:var(--dim); text-align:center; padding:22px 16px; font-size:15px; }
 
@@ -221,7 +221,7 @@ dialog::backdrop { background:var(--scrim); }
 .x { width:36px; height:36px; border-radius:50%; border:0; background:var(--fill); color:var(--dim); display:grid; place-items:center; flex:none; }
 .x svg.i { width:18px; height:18px; }
 @media (min-width: 760px) {
-  .sheet { inset:0 0 0 auto; height:100%; max-height:100%; width:440px; border-radius:0; box-shadow:-10px 0 40px rgba(0,0,0,.18); animation:side .28s cubic-bezier(.2,.8,.2,1); }
+  .sheet { inset-block:0; inset-inline:auto 0; height:100%; max-height:100%; width:440px; border-radius:0; box-shadow:-10px 0 40px rgba(0,0,0,.18); animation:side .28s cubic-bezier(.2,.8,.2,1); }
   .sheet > .in { height:100%; max-height:100%; }
   .sheet .grab { display:none; }
   .sheet .hd { padding:18px 20px 14px; }
@@ -236,14 +236,33 @@ dialog::backdrop { background:var(--scrim); }
 .alert input { margin:0 0 14px; }
 .alert .ab { display:flex; border-top:1px solid var(--line); }
 .alert .ab button { flex:1; min-height:48px; border:0; background:none; color:var(--accent); font-size:17px; }
-.alert .ab button + button { border-left:1px solid var(--line); font-weight:600; }
+.alert .ab button + button { border-inline-start:1px solid var(--line); font-weight:600; }
 .alert .ab button.danger { color:var(--err); }
 @keyframes pop { from { transform:scale(1.08); opacity:0; } }
 #toast { position:fixed; z-index:20; left:50%; bottom:calc(92px + env(safe-area-inset-bottom)); transform:translateX(-50%);
          max-width:min(440px, calc(100% - 32px)); background:#18293a; color:#fff; padding:12px 16px; border-radius:12px; font-size:15px;
          box-shadow:0 8px 30px rgba(0,0,0,.25); }
-@media (min-width: 900px) { #toast { bottom:28px; left:calc(50% + 130px); } }
+@media (min-width: 900px) { #toast { bottom:28px; left:calc(50% + 130px); } [dir="rtl"] #toast { left:calc(50% - 130px); } }
 #banner { margin:0 0 16px; }
+/* Language menu */
+.lang { position:relative; display:inline-flex; align-items:center; gap:8px; color:var(--dim); }
+.lang select { -webkit-appearance:none; appearance:none; min-height:44px; padding-block:0; padding-inline:12px 32px; border:1px solid var(--line);
+               border-radius:12px; background:var(--fill); color:var(--text); font-size:15px; cursor:pointer; max-width:100%; }
+.lang::after { content:""; position:absolute; inset-inline-end:13px; top:50%; width:7px; height:7px; margin-top:-6px; pointer-events:none;
+               border-right:1.8px solid var(--dim); border-bottom:1.8px solid var(--dim); transform:rotate(45deg); }
+.side-foot .lang select { width:100%; }
+.side-foot .lang { width:100%; }
+.row .lang select { background:none; border:0; color:var(--accent); padding-inline-end:26px; }
+/* Right-to-left (Arabic): the layout mirrors through logical properties; these are the rest */
+[dir="rtl"] .chev { transform:scaleX(-1); }
+[dir="rtl"] .sw[aria-checked="true"]::after { transform:translateX(-20px); }
+[dir="rtl"] .sw.big[aria-checked="true"]::after { transform:translateX(-30px); }
+@media (min-width: 760px) {
+  [dir="rtl"] .sheet { box-shadow:10px 0 40px rgba(0,0,0,.18); animation-name:side-rtl; }
+}
+@keyframes side-rtl { from { transform:translateX(-100%); } }
+/* Numbers, speeds, sizes and addresses keep their own reading order inside mirrored text */
+.num, .speed div, #devsub, .tile .val, select { unicode-bidi:plaintext; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation:none !important; transition:none !important; }
 }
@@ -271,6 +290,7 @@ dialog::backdrop { background:var(--scrim); }
   <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.6 15.5a5 5 0 0 1 6.8 0"/><path d="M12 19h.01"/></symbol>
   <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16M3.5 7.5L7 4l3.5 3.5M17 20V4M13.5 16.5L17 20l3.5-3.5"/></symbol>
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></symbol>
   <symbol id="i-pocket" viewBox="0 0 24 24"><path d="M4.5 4.5h15V11a7.5 7.5 0 0 1-15 0z"/><path d="M8 8.5h8" stroke-dasharray="1.6 1.8"/></symbol>
 </svg>
 
@@ -282,7 +302,7 @@ dialog::backdrop { background:var(--scrim); }
     <input id="pw" type="password" autocomplete="current-password" required>
     <div class="msg" id="loginerr" role="alert"></div>
     <button id="signinbtn" class="btn wide" type="submit" data-t="signin.button">Sign In</button>
-    <div class="langs"><div class="seg langseg"></div></div>
+    <div class="langs"><label class="lang"><svg class="i"><use href="#i-globe"/></svg><select class="langsel" data-ta="language" aria-label="Language"></select></label></div>
   </form>
 </div>
 
@@ -302,7 +322,7 @@ dialog::backdrop { background:var(--scrim); }
     <a href="#devices" data-sec="devices"><svg class="i"><use href="#i-devices"/></svg><span data-t="nav.devices">Devices</span></a>
     <a href="#system" data-sec="system"><svg class="i"><use href="#i-system"/></svg><span data-t="nav.system">System</span></a>
     <div class="side-foot">
-      <div class="seg langseg"></div>
+      <label class="lang"><svg class="i"><use href="#i-globe"/></svg><select class="langsel" data-ta="language" aria-label="Language"></select></label>
       <button type="button" class="btn quiet signout"><svg class="i"><use href="#i-out"/></svg><span data-t="signout">Sign Out</span></button>
     </div>
   </nav>
@@ -330,7 +350,7 @@ dialog::backdrop { background:var(--scrim); }
               <div class="tile"><div class="sub" data-t="vpn.rx">Received</div><div class="val num" id="rx">—</div></div>
               <div class="tile"><div class="sub" data-t="vpn.tx">Sent</div><div class="val num" id="tx">—</div></div>
             </div>
-            <div class="kill" id="kill"><svg class="i"><use href="#i-lock"/></svg><div><div><span data-t="vpn.kill">Kill switch</span>: <b id="killv">—</b></div><div class="sub" id="killhint"></div></div></div>
+            <div class="kill" id="kill"><svg class="i"><use href="#i-lock"/></svg><div><div id="killv" style="font-weight:500">Kill switch: —</div><div class="sub" id="killhint"></div></div></div>
           </div>
         </div>
         <div class="group">
@@ -346,7 +366,7 @@ dialog::backdrop { background:var(--scrim); }
       <section id="sec-devices" data-sec="devices" hidden>
         <div class="toolbar">
           <div class="sub num" id="dcount"></div>
-          <div class="seg" id="sortseg" role="group" aria-label="Sort">
+          <div class="seg" id="sortseg" role="group" data-ta="dev.sort" aria-label="Sort By">
             <button type="button" data-sort="name" data-t="dev.sort.name">Name</button>
             <button type="button" data-sort="usage" data-t="dev.sort.usage">Usage</button>
           </div>
@@ -389,7 +409,7 @@ dialog::backdrop { background:var(--scrim); }
         <div class="group phone-only">
           <div class="gh"><span data-t="sys.page">This page</span></div>
           <div class="card">
-            <div class="row"><span class="k" data-t="sys.lang">Language</span><span class="seg langseg"></span></div>
+            <div class="row"><span class="k" data-t="language">Language</span><label class="lang"><select class="langsel" data-ta="language" aria-label="Language"></select></label></div>
             <button type="button" class="row action signout" data-t="signout">Sign Out</button>
           </div>
         </div>
@@ -411,7 +431,7 @@ dialog::backdrop { background:var(--scrim); }
 <dialog id="addsheet" class="sheet" aria-labelledby="addtitle">
   <div class="in">
     <div class="grab"></div>
-    <div class="hd"><span class="k" id="addtitle" data-t="add.title">Add Profile</span><button type="button" class="x" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="hd"><span class="k" id="addtitle" data-t="add.title">Add Profile</span><button type="button" class="x" data-close data-ta="close" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
     <div class="bd">
       <label class="f" for="pname" data-t="add.name">Name</label>
       <input id="pname" type="text" maxlength="40" autocomplete="off">
@@ -421,8 +441,8 @@ dialog::backdrop { background:var(--scrim); }
         <button type="button" data-src="qr" data-t="add.qr">QR photo</button>
       </div>
       <div data-pane="config"><textarea id="ptext" placeholder="[Interface]&#10;PrivateKey = …&#10;Address = …&#10;&#10;[Peer]&#10;…" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="WireGuard"></textarea></div>
-      <div data-pane="file" hidden><input id="pfile" type="file"><div class="foot" style="margin-left:2px" data-t="add.filehint">The file the home router exported for this client.</div></div>
-      <div data-pane="qr" hidden><input id="pqr" type="file" accept="image/*"><div class="foot" style="margin-left:2px" data-t="add.qrhint">Take a photo of the QR code, or pick a screenshot (JPEG or PNG).</div></div>
+      <div data-pane="file" hidden><input id="pfile" type="file"><div class="foot" style="margin-inline-start:2px" data-t="add.filehint">The file the home router exported for this client.</div></div>
+      <div data-pane="qr" hidden><input id="pqr" type="file" accept="image/*"><div class="foot" style="margin-inline-start:2px" data-t="add.qrhint">Take a photo of the QR code, or pick a screenshot (JPEG or PNG).</div></div>
       <div class="card" id="preview" hidden style="margin-top:16px">
         <div class="row"><span class="k" data-t="add.address">Address</span><span class="v num" id="vaddr"></span></div>
         <div class="row"><span class="k" data-t="vpn.endpoint">Endpoint</span><span class="v" id="vend"></span></div>
@@ -441,7 +461,7 @@ dialog::backdrop { background:var(--scrim); }
 <dialog id="devsheet" class="sheet" aria-labelledby="devtitle">
   <div class="in">
     <div class="grab"></div>
-    <div class="hd"><span class="dicon" id="devicon"></span><span class="k"><span class="ell" style="display:block" id="devtitle"></span><span class="sub" id="devsub"></span></span><button type="button" class="x" data-close aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="hd"><span class="dicon" id="devicon"></span><span class="k"><span class="ell" style="display:block" id="devtitle"></span><span class="sub" id="devsub"></span></span><button type="button" class="x" data-close data-ta="close" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
     <div class="bd" id="devbody"></div>
   </div>
 </dialog>
@@ -459,249 +479,81 @@ const $ = id => document.getElementById(id);
 const SOURCE_URL = "https://github.com/devXpro/backpocket";
 const SETUP_URL = "https://pocket-router.devxpro.net/backpocket/";
 
-// Every string of the page, one dictionary per language. Add a language by adding a dictionary.
-const I18N = {
-  en: {
-    "lang.name": "EN", "nav.vpn": "VPN", "nav.devices": "Devices", "nav.system": "System",
-    "signout": "Sign Out", "loading": "Loading…", "edit": "Edit", "done": "Done", "cancel": "Cancel", "ok": "OK",
-    "signin.hint": "Sign in with the router's admin password, the one its own web page asks for.",
-    "signin.label": "Admin password", "signin.button": "Sign In", "signin.working": "Signing In…",
-    "signin.wrong": "Wrong password. After {0} more wrong tries the router locks sign-in for a while.",
-    "signin.wrong1": "Wrong password. One more wrong try and the router locks sign-in for a while.",
-    "signin.locked": "Too many wrong passwords. The router lets you try again in {0}.",
-    "signin.failed": "The router could not check the password. Try again.",
-    "unreachable": "The router is not reachable. Is this device on its Wi-Fi?", "failed": "The request failed. Try again.",
-    "removed.title": "Backpocket is removed", "removed.text": "The router works as it did before. Restart it to finish.",
-    "removed.hook": "One line that started Backpocket stays in the router's start-up file, /etc/rc.local, because Backpocket does not edit that file in its present shape. The line does nothing now.",
-    "vpn.connected": "Connected", "vpn.connecting": "Connecting…", "vpn.off": "Off",
-    "vpn.hint.connected": "Every device on this Wi-Fi goes out through “{0}”.",
-    "vpn.hint.connecting": "Internet is held until the tunnel to home is up.",
-    "vpn.hint.off": "Devices on this Wi-Fi use the operator's network directly.",
-    "vpn.handshake": "Last handshake", "vpn.endpoint": "Endpoint", "vpn.rx": "Received", "vpn.tx": "Sent",
-    "vpn.waiting": "waiting", "vpn.noprofile": "no profile",
-    "vpn.kill": "Kill switch", "vpn.kill.on": "On", "vpn.kill.v4": "IPv4 only", "vpn.kill.off": "Off",
-    "vpn.kill.hint.on": "While the tunnel is down, no device gets around it to the internet.",
-    "vpn.kill.hint.v4": "IPv4 is held while the tunnel is down; IPv6 is not guarded right now.",
-    "vpn.kill.hint.off": "Arms itself when the VPN is on.",
-    "vpn.profiles": "Profiles", "vpn.add": "Add Profile", "vpn.rename": "Rename", "vpn.delete": "Delete",
-    "vpn.empty": "No profiles yet. Add the one your home router exported.", "vpn.unreadable": "unreadable",
-    "vpn.foot": "Tap a profile to use it. Its keys stay on the router and are never shown.",
-    "vpn.switch.t": "Switch to “{0}”?", "vpn.switch.m": "Devices reconnect through it; until it is up, internet stays blocked.", "vpn.switch.ok": "Switch",
-    "vpn.rename.t": "Rename “{0}”", "vpn.rename.ok": "Rename",
-    "vpn.delete.t": "Delete “{0}”?", "vpn.delete.m": "Its keys are removed from the router.",
-    "vpn.first": "Add a profile first.",
-    "add.title": "Add Profile", "add.name": "Name", "add.nameph": "e.g. Home", "add.paste": "Paste", "add.file": ".conf file", "add.qr": "QR photo",
-    "add.filehint": "The file the home router exported for this client.",
-    "add.qrhint": "Take a photo of the QR code, or pick a screenshot (JPEG or PNG).",
-    "add.address": "Address", "add.full": "Full tunnel", "add.preview": "Preview", "add.save": "Save",
-    "add.checking": "Checking…", "add.reading": "Reading the photo…", "add.saving": "Saving…",
-    "add.nodns": "none: DNS would go through the operator", "add.yes": "yes", "add.no": "no (Backpocket sends everything through it anyway)",
-    "add.pickqr": "Choose a photo of the QR code.", "add.pickfile": "Choose the .conf file.", "add.home": "Home",
-    "dev.sort.name": "Name", "dev.sort.usage": "Usage", "dev.count": "{0} online · {1} in all",
-    "dev.connected": "Connected", "dev.offline": "Offline", "dev.none": "No devices yet.",
-    "dev.month": "{0} this month", "dev.guest": "guest", "dev.me": "This device", "dev.limited": "Speed limit",
-    "dev.foot": "Wi-Fi devices only. Speeds refresh every 2 seconds while this page is open.",
-    "dev.off": "Device counting is off on this router.",
-    "dev.traffic": "Traffic", "dev.today": "Today", "dev.thismonth": "This Month", "dev.since": "This Month counts from {0}.",
-    "dev.reset": "Reset Counter", "dev.reset.m": "Today and This Month for {0} start again from zero.",
-    "dev.speed": "Speed Limit", "dev.down": "Download", "dev.up": "Upload", "dev.nolimit": "No Limit",
-    "dev.ownrule": "This is the device you're using: its limits can't go below 500 kbit/s and it can't be blocked, so this page always reaches the router.",
-    "dev.details": "Details", "dev.mac": "MAC address", "dev.band": "Wi-Fi",
-    "dev.paused.stock_limit": "Speed limits are paused while the router's own Speed Limit is on.",
-    "dev.paused.power_saving": "Speed limits are paused while Power Saving is on.",
-    "dev.paused.apply_failed": "Speed limits were turned off because the internet stopped after they were applied. Change a limit to try again.",
-    "dev.paused": "Speed limits are paused for now.",
-    "sys.updates": "Updates", "sys.last": "Last update", "sys.check": "Check for Updates",
-    "sys.uptodate": "Up to date", "sys.notchecked": "Not checked yet", "sys.checking": "Checking…",
-    "sys.available": "Version {0} is available", "sys.downloading": "Downloading… {0}", "sys.installing": "Installing…",
-    "sys.failed": "Failed: {0}", "sys.rolledback": "Rolled back from {0}", "sys.needssetup": "Version {0} needs Backpocket Setup",
-    "sys.restarting": "Restarting…", "sys.notback": "Backpocket has not come back yet",
-    "sys.offer": "Backpocket {0}", "sys.install": "Install · {0}", "sys.notes": "What's new",
-    "sys.failedmsg": "The last try did not work: {0}. You can try again.",
-    "sys.dl": "{0} of {1}", "sys.dltitle": "Downloading {0}…", "sys.installmsg": "Backpocket restarts into {0} and checks it for 5 minutes. The VPN stays as it is.",
-    "sys.rbmsg": "Version {0} did not start, so the router went back to {1}.",
-    "sys.nsmsg": "This update changes the launcher, so it installs with Backpocket Setup on a computer.", "sys.getsetup": "Get Backpocket Setup",
-    "sys.last.installed": "Updated from {0}, {1}", "sys.last.failed": "Update to {0} failed, {1}",
-    "sys.last.rolled_back": "Rolled back from {0}, {1}", "sys.last.stopped": "Stopped after crashing, {0}",
-    "sys.install.t": "Install {0}?", "sys.install.m": "Downloads {0}. Backpocket restarts; the VPN stays as it is.", "sys.install.ok": "Install",
-    "sys.settings": "Update settings", "sys.channel": "Channel", "sys.stable": "Stable", "sys.beta": "Beta",
-    "sys.auto": "Install automatically", "sys.autohint": "Off: Backpocket asks first, as the router is often on paid data.",
-    "sys.about": "About", "sys.model": "Model", "sys.firmware": "Firmware", "sys.ruptime": "Router uptime", "sys.buptime": "Backpocket uptime",
-    "sys.hook": "Autostart", "sys.hook.installed": "On", "sys.hook.absent": "Missing: run Repair in Backpocket Setup",
-    "sys.source": "Source code on GitHub", "sys.page": "This page", "sys.lang": "Language", "sys.danger": "Danger zone",
-    "sys.rmtext": "Backpocket runs on the router with full system rights. Removing it undoes its changes and deletes its folder: the router works as before.",
-    "sys.remove": "Remove Backpocket", "sys.rmpw": "Enter the router's admin password to remove Backpocket.",
-    "sys.rm.t": "Remove Backpocket?", "sys.rm.m": "The VPN, the device counters and the speed limits go away with it.", "sys.rm.ok": "Remove",
-    "sys.wrongpw": "Wrong password.", "sys.wait": "Too many attempts. Try again in {0}.",
-    "u.s": "{0} s", "u.min": "{0} min", "u.h": "{0} h", "u.d": "{0} d", "ago": "{0} ago", "never": "never",
-    "bytes": "B KB MB GB TB", "kbit": "kbit/s", "mbit": "Mbit/s", "gbit": "Gbit/s",
-    "band.2.4g": "2.4 GHz", "band.5g": "5 GHz", "band.6g": "6 GHz",
-    "err.invalid_config": "This is not a WireGuard client configuration.",
-    "err.too_many_peers": "The configuration has more than one [Peer]; Backpocket needs exactly one.",
-    "err.missing_field": "The configuration lacks a required part (PrivateKey, IPv4 Address, PublicKey or Endpoint).",
-    "err.name_required": "Give the profile a name.", "err.name_too_long": "The name is longer than 40 characters.",
-    "err.name_taken": "Another profile already has this name.", "err.not_found": "That no longer exists.",
-    "err.active_profile": "This profile is in use. Turn the VPN off or switch to another profile first.",
-    "err.limit_reached": "20 profiles at most. Delete one first.",
-    "err.too_large": "Too large: a configuration may have 16 KB, a photo 10 MB.",
-    "err.qr_not_found": "No readable QR code in the photo. Try again closer, without glare.",
-    "err.qr_not_wireguard": "The QR code does not hold a WireGuard configuration.",
-    "err.unsupported_image": "Only JPEG and PNG photos can be read.", "err.no_profile": "Choose a profile first.",
-    "err.own_device": "This device can't be limited from here.", "err.limit_out_of_range": "This speed limit is out of range.",
-    "err.limit_min": "This speed limit is too low for this device: at least {0}.",
-    "err.limit_own": "This is the device you're using: at least {0}, so this page stays reachable.",
-    "err.busy": "Backpocket is busy with an update. Try again in a moment.",
-    "err.no_update": "There is no update to install. Check for Updates first.",
-    "err.version_changed": "Another version is available now. Check again.",
-    "err.needs_setup": "This update changes the launcher: install it with Backpocket Setup.",
-    "err.stop_failed": "Backpocket could not stop itself. Nothing was removed. Try again, or use Backpocket Setup.",
-    "err.rclocal_write_failed": "Backpocket could not remove its start-up line. Try again, or use Backpocket Setup.",
-    "err.rclocal_unreadable": "Backpocket could not read the router's start-up file. Try again, or use Backpocket Setup.",
-    "err.status": "The request failed ({0}).",
-  },
-  ru: {
-    "lang.name": "RU", "nav.vpn": "VPN", "nav.devices": "Устройства", "nav.system": "Система",
-    "signout": "Выйти", "loading": "Загрузка…", "edit": "Изменить", "done": "Готово", "cancel": "Отмена", "ok": "OK",
-    "signin.hint": "Войдите с паролем администратора роутера, тем же, что спрашивает его собственная веб-страница.",
-    "signin.label": "Пароль администратора", "signin.button": "Войти", "signin.working": "Вход…",
-    "signin.wrong": "Неверный пароль. Ещё {0} неверные попытки, и роутер на время заблокирует вход.",
-    "signin.wrong1": "Неверный пароль. Ещё одна неверная попытка, и роутер на время заблокирует вход.",
-    "signin.locked": "Слишком много неверных паролей. Роутер разрешит попробовать снова через {0}.",
-    "signin.failed": "Роутер не смог проверить пароль. Попробуйте ещё раз.",
-    "unreachable": "Роутер недоступен. Это устройство подключено к его Wi-Fi?", "failed": "Запрос не удался. Попробуйте ещё раз.",
-    "removed.title": "Backpocket удалён", "removed.text": "Роутер работает как раньше. Перезапустите его, чтобы закончить.",
-    "removed.hook": "В файле запуска роутера, /etc/rc.local, осталась одна строка, которая запускала Backpocket: файл такого вида Backpocket не правит. Теперь эта строка ничего не делает.",
-    "vpn.connected": "Подключено", "vpn.connecting": "Подключение…", "vpn.off": "Выключено",
-    "vpn.hint.connected": "Все устройства в этом Wi-Fi выходят в интернет через «{0}».",
-    "vpn.hint.connecting": "Интернет придержан, пока туннель до дома не поднимется.",
-    "vpn.hint.off": "Устройства в этом Wi-Fi ходят напрямую через сеть оператора.",
-    "vpn.handshake": "Последнее рукопожатие", "vpn.endpoint": "Сервер", "vpn.rx": "Получено", "vpn.tx": "Отправлено",
-    "vpn.waiting": "ожидание", "vpn.noprofile": "нет профиля",
-    "vpn.kill": "Kill switch", "vpn.kill.on": "включён", "vpn.kill.v4": "только IPv4", "vpn.kill.off": "выключен",
-    "vpn.kill.hint.on": "Пока туннель лежит, ни одно устройство не выйдет в интернет в обход него.",
-    "vpn.kill.hint.v4": "IPv4 придержан, пока туннель лежит; IPv6 сейчас не защищён.",
-    "vpn.kill.hint.off": "Включается сам, когда включён VPN.",
-    "vpn.profiles": "Профили", "vpn.add": "Добавить профиль", "vpn.rename": "Переименовать", "vpn.delete": "Удалить",
-    "vpn.empty": "Профилей пока нет. Добавьте тот, что выгрузил домашний роутер.", "vpn.unreadable": "не читается",
-    "vpn.foot": "Нажмите на профиль, чтобы выбрать его. Ключи остаются на роутере и никогда не показываются.",
-    "vpn.switch.t": "Переключиться на «{0}»?", "vpn.switch.m": "Устройства переподключатся через него; пока он не поднимется, интернет заблокирован.", "vpn.switch.ok": "Переключить",
-    "vpn.rename.t": "Переименовать «{0}»", "vpn.rename.ok": "Переименовать",
-    "vpn.delete.t": "Удалить «{0}»?", "vpn.delete.m": "Его ключи будут удалены с роутера.",
-    "vpn.first": "Сначала добавьте профиль.",
-    "add.title": "Новый профиль", "add.name": "Имя", "add.nameph": "например, Дом", "add.paste": "Текст", "add.file": "Файл .conf", "add.qr": "Фото QR",
-    "add.filehint": "Файл, который домашний роутер выгрузил для этого клиента.",
-    "add.qrhint": "Сфотографируйте QR-код или выберите скриншот (JPEG или PNG).",
-    "add.address": "Адрес", "add.full": "Полный туннель", "add.preview": "Проверить", "add.save": "Сохранить",
-    "add.checking": "Проверка…", "add.reading": "Читаю фото…", "add.saving": "Сохранение…",
-    "add.nodns": "нет: DNS пойдёт через оператора", "add.yes": "да", "add.no": "нет (Backpocket всё равно отправит через него всё)",
-    "add.pickqr": "Выберите фото QR-кода.", "add.pickfile": "Выберите файл .conf.", "add.home": "Дом",
-    "dev.sort.name": "Имя", "dev.sort.usage": "Трафик", "dev.count": "{0} в сети · всего {1}",
-    "dev.connected": "Подключены", "dev.offline": "Не в сети", "dev.none": "Устройств пока нет.",
-    "dev.month": "{0} за месяц", "dev.guest": "гостевая", "dev.me": "Это устройство", "dev.limited": "Ограничение скорости",
-    "dev.foot": "Только устройства в Wi-Fi. Скорость обновляется каждые 2 секунды, пока страница открыта.",
-    "dev.off": "Подсчёт устройств на этом роутере выключен.",
-    "dev.traffic": "Трафик", "dev.today": "Сегодня", "dev.thismonth": "Этот месяц", "dev.since": "Этот месяц считается с {0}.",
-    "dev.reset": "Сбросить счётчик", "dev.reset.m": "«Сегодня» и «Этот месяц» для {0} начнутся с нуля.",
-    "dev.speed": "Ограничение скорости", "dev.down": "Загрузка", "dev.up": "Отдача", "dev.nolimit": "Без ограничений",
-    "dev.ownrule": "Это устройство, с которого вы зашли: его нельзя ограничить ниже 500 кбит/с и нельзя заблокировать, так что эта страница всегда достучится до роутера.",
-    "dev.details": "Подробности", "dev.mac": "MAC-адрес", "dev.band": "Wi-Fi",
-    "dev.paused.stock_limit": "Ограничения скорости приостановлены, пока включено ограничение скорости самого роутера.",
-    "dev.paused.power_saving": "Ограничения скорости приостановлены, пока включено энергосбережение.",
-    "dev.paused.apply_failed": "Ограничения скорости выключены: после их включения пропал интернет. Измените ограничение, чтобы попробовать снова.",
-    "dev.paused": "Ограничения скорости пока приостановлены.",
-    "sys.updates": "Обновления", "sys.last": "Последнее обновление", "sys.check": "Проверить обновления",
-    "sys.uptodate": "Последняя версия", "sys.notchecked": "Ещё не проверялось", "sys.checking": "Проверка…",
-    "sys.available": "Доступна версия {0}", "sys.downloading": "Загрузка… {0}", "sys.installing": "Установка…",
-    "sys.failed": "Ошибка: {0}", "sys.rolledback": "Откат с {0}", "sys.needssetup": "Версии {0} нужен Backpocket Setup",
-    "sys.restarting": "Перезапуск…", "sys.notback": "Backpocket пока не вернулся",
-    "sys.offer": "Backpocket {0}", "sys.install": "Установить · {0}", "sys.notes": "Что нового",
-    "sys.failedmsg": "Прошлая попытка не удалась: {0}. Можно попробовать снова.",
-    "sys.dl": "{0} из {1}", "sys.dltitle": "Загрузка {0}…", "sys.installmsg": "Backpocket перезапустится в {0} и 5 минут будет его проверять. VPN остаётся как есть.",
-    "sys.rbmsg": "Версия {0} не запустилась, и роутер вернулся на {1}.",
-    "sys.nsmsg": "Это обновление меняет загрузчик, поэтому ставится через Backpocket Setup с компьютера.", "sys.getsetup": "Скачать Backpocket Setup",
-    "sys.last.installed": "Обновлено с {0}, {1}", "sys.last.failed": "Обновление до {0} не удалось, {1}",
-    "sys.last.rolled_back": "Откат с {0}, {1}", "sys.last.stopped": "Остановлен после сбоев, {0}",
-    "sys.install.t": "Установить {0}?", "sys.install.m": "Будет скачано {0}. Backpocket перезапустится; VPN останется как есть.", "sys.install.ok": "Установить",
-    "sys.settings": "Настройки обновлений", "sys.channel": "Канал", "sys.stable": "Стабильный", "sys.beta": "Бета",
-    "sys.auto": "Ставить автоматически", "sys.autohint": "Выключено: Backpocket сначала спросит, роутер часто на платном трафике.",
-    "sys.about": "О роутере", "sys.model": "Модель", "sys.firmware": "Прошивка", "sys.ruptime": "Роутер работает", "sys.buptime": "Backpocket работает",
-    "sys.hook": "Автозапуск", "sys.hook.installed": "Включён", "sys.hook.absent": "Пропал: запустите «Починить» в Backpocket Setup",
-    "sys.source": "Исходный код на GitHub", "sys.page": "Эта страница", "sys.lang": "Язык", "sys.danger": "Опасная зона",
-    "sys.rmtext": "Backpocket работает на роутере с полными правами системы. Удаление отменяет его изменения и стирает его папку: роутер работает как раньше.",
-    "sys.remove": "Удалить Backpocket", "sys.rmpw": "Введите пароль администратора роутера, чтобы удалить Backpocket.",
-    "sys.rm.t": "Удалить Backpocket?", "sys.rm.m": "Вместе с ним пропадут VPN, счётчики устройств и ограничения скорости.", "sys.rm.ok": "Удалить",
-    "sys.wrongpw": "Неверный пароль.", "sys.wait": "Слишком много попыток. Попробуйте через {0}.",
-    "u.s": "{0} с", "u.min": "{0} мин", "u.h": "{0} ч", "u.d": "{0} д", "ago": "{0} назад", "never": "ни разу",
-    "bytes": "Б КБ МБ ГБ ТБ", "kbit": "кбит/с", "mbit": "Мбит/с", "gbit": "Гбит/с",
-    "band.2.4g": "2,4 ГГц", "band.5g": "5 ГГц", "band.6g": "6 ГГц",
-    "err.invalid_config": "Это не конфигурация клиента WireGuard.",
-    "err.too_many_peers": "В конфигурации больше одного [Peer]; Backpocket нужен ровно один.",
-    "err.missing_field": "В конфигурации не хватает обязательной части (PrivateKey, адрес IPv4, PublicKey или Endpoint).",
-    "err.name_required": "Дайте профилю имя.", "err.name_too_long": "Имя длиннее 40 символов.",
-    "err.name_taken": "Профиль с таким именем уже есть.", "err.not_found": "Этого уже нет.",
-    "err.active_profile": "Этот профиль используется. Сначала выключите VPN или переключитесь на другой профиль.",
-    "err.limit_reached": "Не больше 20 профилей. Сначала удалите один.",
-    "err.too_large": "Слишком большой файл: конфигурация до 16 КБ, фото до 10 МБ.",
-    "err.qr_not_found": "На фото нет читаемого QR-кода. Снимите ближе и без бликов.",
-    "err.qr_not_wireguard": "В QR-коде не конфигурация WireGuard.",
-    "err.unsupported_image": "Читаются только фото JPEG и PNG.", "err.no_profile": "Сначала выберите профиль.",
-    "err.own_device": "Это устройство нельзя ограничить отсюда.", "err.limit_out_of_range": "Такое ограничение вне допустимого диапазона.",
-    "err.limit_min": "Слишком низкое ограничение для этого устройства: не меньше {0}.",
-    "err.limit_own": "Это устройство, с которого вы зашли: не меньше {0}, чтобы страница оставалась доступной.",
-    "err.busy": "Backpocket занят обновлением. Попробуйте через минуту.",
-    "err.no_update": "Нечего устанавливать. Сначала проверьте обновления.",
-    "err.version_changed": "Теперь доступна другая версия. Проверьте снова.",
-    "err.needs_setup": "Это обновление меняет загрузчик: установите его через Backpocket Setup.",
-    "err.stop_failed": "Backpocket не смог остановиться. Ничего не удалено. Попробуйте снова или воспользуйтесь Backpocket Setup.",
-    "err.rclocal_write_failed": "Backpocket не смог убрать свою строку запуска. Попробуйте снова или воспользуйтесь Backpocket Setup.",
-    "err.rclocal_unreadable": "Backpocket не смог прочитать файл запуска роутера. Попробуйте снова или воспользуйтесь Backpocket Setup.",
-    "err.status": "Запрос не удался ({0}).",
-  },
+// Strings live in /i18n/<lang>.json (web/i18n in the source), one file per language; English fills any gap.
+const LANGS = {
+  "en": "English", "ru": "Русский", "uk": "Українська", "de": "Deutsch", "pl": "Polski", "es": "Español",
+  "fr": "Français", "it": "Italiano", "pt-BR": "Português (Brasil)", "nl": "Nederlands", "tr": "Türkçe",
+  "ar": "العربية", "zh-Hans": "简体中文", "zh-Hant": "繁體中文",
 };
-
+const RTL = ["ar"];
+function matchLang(tag) {
+  const t0 = String(tag).toLowerCase(), base = t0.split("-")[0];
+  if (base === "zh") return /-(hant|tw|hk|mo)\b/.test(t0) ? "zh-Hant" : "zh-Hans";
+  if (base === "pt") return "pt-BR";
+  return Object.keys(LANGS).find(l => l.toLowerCase() === base) || "";
+}
 function pickLang() {
   let l = "";
   try { l = localStorage.getItem("bp.lang") || ""; } catch (e) {}
-  if (I18N[l]) return l;
+  if (LANGS[l]) return l;
   for (const n of navigator.languages || [navigator.language || "en"]) {
-    const base = String(n).toLowerCase().split("-")[0];
-    if (I18N[base]) return base;
+    const m = matchLang(n);
+    if (m) return m;
   }
   return "en";
 }
-let lang = pickLang();
-function t(key, ...args) {
-  const s = (I18N[lang] && I18N[lang][key]) || I18N.en[key] || key;
-  return s.replace(/\{(\d)\}/g, (_, i) => args[i]);
+let lang = pickLang(), strings = {}, english = {}, plural = new Intl.PluralRules(lang);
+async function loadLang(l) {
+  const get = async code => {
+    const r = await fetch("/i18n/" + code + ".json");
+    if (!r.ok) throw new Error("i18n " + r.status);
+    return r.json();
+  };
+  if (!english["ok"]) english = await get("en").catch(() => ({}));
+  strings = l === "en" ? english : await get(l).catch(() => ({}));
+  lang = l;
+  plural = new Intl.PluralRules(lang);
 }
+// t("key", {name: value}): a string with {name} placeholders, or plural forms picked by {count}.
+function t(key, vars) {
+  let s = strings[key] !== undefined ? strings[key] : english[key] !== undefined ? english[key] : key;
+  if (typeof s === "object") s = s[plural.select(vars && vars.count || 0)] || s.other || "";
+  return s.replace(/\{(\w+)\}/g, (m, k) => vars && vars[k] !== undefined ? vars[k] : m);
+}
+const has = key => strings[key] !== undefined || english[key] !== undefined;
 
-// Numbers, sizes, speeds and times in the page's language.
+// Numbers, sizes, speeds and times through Intl in the page's language.
 const nf = (n, digits) => new Intl.NumberFormat(lang, { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n);
+const unit = (n, u, digits) => new Intl.NumberFormat(lang, { style: "unit", unit: u, unitDisplay: "short", maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n);
 function bytes(n) {
-  const u = t("bytes").split(" ");
+  const u = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"];
   n = n || 0; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return nf(n, i && n < 100 ? 1 : 0) + " " + u[i];
+  return unit(n, u[i], i && n < 100 ? 1 : 0);
 }
 function rate(bytesPerSecond) {
   const b = bytesPerSecond * 8;
-  if (b < 1e6) return nf(Math.round(b / 1000), 0) + " " + t("kbit");
-  if (b < 1e9) return nf(b / 1e6, b < 1e7 ? 1 : 0) + " " + t("mbit");
-  return nf(b / 1e9, 1) + " " + t("gbit");
+  if (b < 1e6) return t("rate.kbit", { value: nf(Math.round(b / 1000), 0) });
+  if (b < 1e9) return t("rate.mbit", { value: nf(b / 1e6, b < 1e7 ? 1 : 0) });
+  return t("rate.gbit", { value: nf(b / 1e9, 1) });
 }
 function kbps(k) {
   if (!k) return t("dev.nolimit");
-  if (k < 1000) return nf(k, 0) + " " + t("kbit");
-  return nf(k / 1000, k % 1000 ? 1 : 0) + " " + t("mbit");
+  if (k < 1000) return t("rate.kbit", { value: nf(k, 0) });
+  return t("rate.mbit", { value: nf(k / 1000, k % 1000 ? 1 : 0) });
 }
 function span(s) {
-  if (s < 60) return t("u.s", s);
-  if (s < 3600) return t("u.min", Math.floor(s / 60));
-  if (s < 86400) return t("u.h", Math.floor(s / 3600)) + " " + t("u.min", Math.floor(s % 3600 / 60));
-  return t("u.d", Math.floor(s / 86400)) + " " + t("u.h", Math.floor(s % 86400 / 3600));
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  if (d) return unit(d, "day", 0) + " " + unit(h, "hour", 0);
+  if (h) return unit(h, "hour", 0) + " " + unit(m, "minute", 0);
+  return s < 60 ? unit(s, "second", 0) : unit(m, "minute", 0);
 }
-const age = s => s == null ? t("never") : t("ago", s < 3600 ? (s < 60 ? t("u.s", s) : t("u.min", Math.floor(s / 60))) : t("u.h", Math.floor(s / 3600)));
-const clock = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+function age(s) {
+  if (s == null) return t("never");
+  const rt = new Intl.RelativeTimeFormat(lang, { numeric: "always", style: "short" });
+  return s < 60 ? rt.format(-s, "second") : s < 3600 ? rt.format(-Math.floor(s / 60), "minute") : rt.format(-Math.floor(s / 3600), "hour");
+}
+const clock = s => nf(Math.floor(s / 60), 0) + ":" + new Intl.NumberFormat(lang, { minimumIntegerDigits: 2 }).format(s % 60);
 const day = iso => iso ? new Date(iso).toLocaleDateString(lang, { day: "numeric", month: "short" }) : "";
 const stamp = iso => new Date(iso).toLocaleString(lang, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const host = endpoint => (endpoint || "").replace(/:\d+$/, "");
@@ -790,9 +642,9 @@ async function failure(r) {
   let v = {};
   try { v = await r.json(); } catch (e) {}
   if (v.code === "limit_out_of_range" && v.min_kbps) {
-    return t(v.min_kbps >= 500 ? "err.limit_own" : "err.limit_min", kbps(v.min_kbps));
+    return t(v.min_kbps >= 500 ? "err.limit_own" : "err.limit_min", { limit: kbps(v.min_kbps) });
   }
-  return (v.code && I18N.en["err." + v.code] ? t("err." + v.code) : "") || v.error || t("err.status", r.status);
+  return (v.code && has("err." + v.code) ? t("err." + v.code) : "") || v.error || t("err.status", { status: r.status });
 }
 
 const send = (method, url, body) => fetch(url, {
@@ -863,16 +715,16 @@ function render(v) {
   $("vcard").className = "card st-" + st;
   $("navdot").className = "dot " + st;
   $("vstate").textContent = t("vpn." + (v.state === "connected" || v.state === "connecting" ? v.state : "off"));
-  $("vhint").textContent = t("vpn.hint." + (v.state === "connected" || v.state === "connecting" ? v.state : "off"), v.active_profile ? v.active_profile.name : "");
+  $("vhint").textContent = t("vpn.hint." + (v.state === "connected" || v.state === "connecting" ? v.state : "off"), { profile: v.active_profile ? v.active_profile.name : "" });
   $("toggle").setAttribute("aria-checked", String(!!v.enabled));
   $("toggle").disabled = busy;
   $("hs").textContent = t0.last_handshake ? age(t0.handshake_age_s) : (v.enabled ? t("vpn.waiting") : "—");
-  $("endpoint").textContent = v.profile ? host(v.profile.endpoint) : t("vpn.noprofile");
+  $("endpoint").textContent = v.profile ? host(v.profile.endpoint).replace(/\./g, ".\u200b") : t("vpn.noprofile"); // wraps after a dot only
   $("rx").textContent = t0.link ? bytes(t0.rx_bytes) : "—";
   $("tx").textContent = t0.link ? bytes(t0.tx_bytes) : "—";
   const kill = t0.kill_switch && t0.kill_switch_ipv6 ? "on" : t0.kill_switch ? "v4" : "off";
   $("kill").className = "kill" + (kill === "off" ? "" : " on");
-  $("killv").textContent = t("vpn.kill." + kill);
+  $("killv").textContent = t("vpn.kill.state", { state: t("vpn.kill." + kill) });
   $("killhint").textContent = t("vpn.kill.hint." + kill);
   $("verr").textContent = v.last_error || "";
   const activeId = v.active_profile ? v.active_profile.id : "";
@@ -942,12 +794,12 @@ async function setTunnel(body) {
 
 async function useProfile(p) {
   if (!current || busy || p.active) return;
-  if (current.enabled && !await ask({ title: t("vpn.switch.t", p.name), text: t("vpn.switch.m"), ok: t("vpn.switch.ok") })) return;
+  if (current.enabled && !await ask({ title: t("vpn.switch.title", { profile: p.name }), text: t("vpn.switch.message"), ok: t("vpn.switch.ok") })) return;
   setTunnel({ enabled: current.enabled, profile: p.id });
 }
 
 async function renameProfile(p) {
-  const name = await ask({ title: t("vpn.rename.t", p.name), input: p.name, ok: t("vpn.rename.ok") });
+  const name = await ask({ title: t("vpn.rename.title", { profile: p.name }), input: p.name, ok: t("vpn.rename.ok") });
   if (name === null || name.trim() === p.name) return;
   const r = await send("PATCH", "/api/v1/profiles/" + encodeURIComponent(p.id), { name });
   if (!r.ok) toast(await failure(r));
@@ -955,7 +807,7 @@ async function renameProfile(p) {
 }
 
 async function deleteProfile(p) {
-  if (!await ask({ title: t("vpn.delete.t", p.name), text: t("vpn.delete.m"), ok: t("vpn.delete"), danger: true })) return;
+  if (!await ask({ title: t("vpn.delete.title", { profile: p.name }), text: t("vpn.delete.message"), ok: t("vpn.delete"), danger: true })) return;
   const r = await send("DELETE", "/api/v1/profiles/" + encodeURIComponent(p.id));
   if (!r.ok) toast(await failure(r));
   loadProfiles(); refresh();
@@ -1090,7 +942,7 @@ function renderDevices() {
     ? (a, b) => devName(a).localeCompare(devName(b), lang, { sensitivity: "base" }) || a.mac.localeCompare(b.mac)
     : (a, b) => total(b.month) - total(a.month) || a.mac.localeCompare(b.mac));
   const on = all.filter(c => c.online), off = all.filter(c => !c.online);
-  $("dcount").textContent = all.length ? t("dev.count", on.length, all.length) : "";
+  $("dcount").textContent = all.length ? t("dev.count", { online: nf(on.length, 0), total: nf(all.length, 0), count: all.length }) : "";
   const box = $("dlist");
   box.replaceChildren();
   if (!all.length) box.append(group("", [el("div", "empty", t("dev.none"))]));
@@ -1111,7 +963,7 @@ function deviceRow(c) {
   const sub = el("div", "sub num");
   const where = c.online ? [t("band." + c.band) !== "band." + c.band ? t("band." + c.band) : c.iface, c.guest ? t("dev.guest") : ""].filter(Boolean).join(" · ") : t("dev.offline");
   if (isSelf(c)) sub.append(el("span", "me", t("dev.me")));
-  sub.append(where + " · " + t("dev.month", bytes(total(c.month))));
+  sub.append(where + " · " + t("dev.month", { amount: bytes(total(c.month)) }));
   txt.append(name, sub);
   r.append(ic, txt);
   if (fast(c)) {
@@ -1128,7 +980,7 @@ function limitSelect(c, dir, label) {
   const s = document.createElement("select");
   s.setAttribute("aria-label", label);
   s.className = "v";
-  s.style.cssText = "border:0;background:none;color:var(--accent);font-size:16px;min-height:44px;text-align:right;cursor:pointer;max-width:60%";
+  s.style.cssText = "border:0;background:none;color:var(--accent);font-size:16px;min-height:44px;text-align:end;cursor:pointer;max-width:60%";
   const cur = c.limit ? c.limit[dir + "_kbps"] || 0 : 0;
   const floor = isSelf(c) ? 500 : 0;
   let values = steps.filter(v => v === 0 || v >= floor);
@@ -1161,7 +1013,7 @@ function renderSheet(force) {
   const speedFoot = [l.state === "paused" ? t("dev.paused." + l.reason) : "", isSelf(c) ? t("dev.ownrule") : ""].filter(Boolean).join(" ");
   $("devbody").replaceChildren(
     group(t("dev.traffic"), [row(t("dev.today"), both(c.today)), row(t("dev.thismonth"), both(c.month)), reset],
-      c.counting_since ? t("dev.since", stamp(c.counting_since)) : ""),
+      c.counting_since ? t("dev.since", { date: stamp(c.counting_since) }) : ""),
     group(t("dev.speed"), [row(t("dev.down"), limitSelect(c, "down", t("dev.down"))), row(t("dev.up"), limitSelect(c, "up", t("dev.up")))], speedFoot),
     group(t("dev.details"), [row(t("dev.mac"), c.mac)]),
   );
@@ -1191,7 +1043,7 @@ async function setLimit(c, dir, value, select) {
 }
 
 async function resetDevice(c) {
-  if (!await ask({ title: t("dev.reset") + "?", text: t("dev.reset.m", devName(c)), ok: t("dev.reset"), danger: true })) return;
+  if (!await ask({ title: t("dev.reset.title"), text: t("dev.reset.message", { device: devName(c) }), ok: t("dev.reset"), danger: true })) return;
   devBusy = true;
   try {
     const r = await post("/api/v1/clients/reset", { mac: c.mac });
@@ -1218,22 +1070,22 @@ function updateLine(u) {
   const a = u.available || {};
   switch (u.state) {
     case "checking": return t("sys.checking");
-    case "available": return t("sys.available", a.version);
-    case "downloading": return t("sys.downloading", a.size ? Math.floor(100 * (u.downloaded || 0) / a.size) + "%" : "");
+    case "available": return t("sys.available", { version: a.version });
+    case "downloading": return t("sys.downloading", { percent: a.size ? new Intl.NumberFormat(lang, { style: "percent" }).format(Math.floor(100 * (u.downloaded || 0) / a.size) / 100) : "" });
     case "installing": return t("sys.installing");
-    case "failed": return t("sys.failed", u.reason);
-    case "rolled_back": return t("sys.rolledback", u.rolled_back_from);
-    case "needs_setup": return t("sys.needssetup", a.version);
+    case "failed": return t("sys.failed", { reason: u.reason });
+    case "rolled_back": return t("sys.rolledback", { version: u.rolled_back_from });
+    case "needs_setup": return t("sys.needssetup", { version: a.version });
   }
   return u.checked_at ? t("sys.uptodate") : t("sys.notchecked");
 }
 function lastLine(l) {
   if (!l) return "";
   switch (l.kind) {
-    case "installed": return t("sys.last.installed", l.from, day(l.at));
-    case "failed": return t("sys.last.failed", l.version, day(l.at));
-    case "rolled_back": return t("sys.last.rolled_back", l.version, day(l.at));
-    case "stopped": return t("sys.last.stopped", day(l.at));
+    case "installed": return t("sys.last.installed", { version: l.from, date: day(l.at) });
+    case "failed": return t("sys.last.failed", { version: l.version, date: day(l.at) });
+    case "rolled_back": return t("sys.last.rolled_back", { version: l.version, date: day(l.at) });
+    case "stopped": return t("sys.last.stopped", { date: day(l.at) });
   }
   return "";
 }
@@ -1250,29 +1102,29 @@ function renderUpdate(v) {
   const head = (title, sub) => { box.append(el("div", "title", title)); if (sub) box.append(el("div", "sub", sub)); };
   const acts = el("div", "acts");
   if (a && !a.needs_setup && (u.state === "available" || u.state === "failed")) {
-    head(t("sys.offer", a.version) + (a.prerelease ? " (beta)" : ""), [bytes(a.size), day(a.date)].filter(Boolean).join(" · "));
-    if (u.state === "failed") box.append(el("div", "sub", t("sys.failedmsg", u.reason)));
-    const b = button(t("sys.install", bytes(a.size)), "btn", installUpdate);
+    head(t(a.prerelease ? "sys.offer.beta" : "sys.offer", { version: a.version }), [bytes(a.size), day(a.date)].filter(Boolean).join(" · "));
+    if (u.state === "failed") box.append(el("div", "sub", t("sys.failedmsg", { reason: u.reason })));
+    const b = button(t("sys.install", { size: bytes(a.size) }), "btn", installUpdate);
     b.id = "sinstall";
     acts.append(b);
     if (a.notes_url) acts.append(notes());
   } else if (u.state === "downloading" && a) {
-    head(t("sys.dltitle", a.version));
+    head(t("sys.dltitle", { version: a.version }));
     const bar = el("div", "bar"), fill = el("i");
     fill.style.width = (a.size ? Math.min(100, 100 * (u.downloaded || 0) / a.size) : 0) + "%";
     bar.append(fill);
-    box.append(bar, el("div", "sub num", t("sys.dl", bytes(u.downloaded || 0), bytes(a.size))));
+    box.append(bar, el("div", "sub num", t("sys.dl", { done: bytes(u.downloaded || 0), total: bytes(a.size) })));
   } else if (u.state === "installing" || (u.state === "checking" && !a)) {
     head(u.state === "installing" ? t("sys.installing") : t("sys.checking"));
     const bar = el("div", "bar indef"); bar.append(el("i"));
     box.append(bar);
-    if (u.state === "installing") box.append(el("div", "sub", t("sys.installmsg", v.version)));
+    if (u.state === "installing") box.append(el("div", "sub", t("sys.installmsg", { version: v.version })));
   } else if (u.state === "rolled_back") {
     box.classList.add("warn");
-    head(t("sys.rolledback", u.rolled_back_from), t("sys.rbmsg", u.rolled_back_from, v.version) + (u.reason ? " " + u.reason : ""));
+    head(t("sys.rolledback", { version: u.rolled_back_from }), t("sys.rbmsg", { failed: u.rolled_back_from, current: v.version }) + (u.reason ? " " + u.reason : ""));
   } else if (u.state === "needs_setup" || (a && a.needs_setup)) {
     box.classList.add("warn");
-    head(t("sys.needssetup", a ? a.version : ""), t("sys.nsmsg"));
+    head(t("sys.needssetup", { version: a ? a.version : "" }), t("sys.nsmsg"));
     const g = el("a", "btn", t("sys.getsetup"));
     g.href = SETUP_URL; g.target = "_blank"; g.rel = "noopener";
     acts.append(g);
@@ -1335,7 +1187,7 @@ async function systemCall(method, url, body) {
 }
 async function installUpdate() {
   const a = sys && sys.update && sys.update.available;
-  if (!a || !await ask({ title: t("sys.install.t", a.version), text: t("sys.install.m", bytes(a.size)), ok: t("sys.install.ok") })) return;
+  if (!a || !await ask({ title: t("sys.install.title", { version: a.version }), text: t("sys.install.message", { size: bytes(a.size) }), ok: t("sys.install.ok") })) return;
   systemCall("POST", "/api/v1/system/update/install", { version: a.version });
 }
 $("scheck").addEventListener("click", () => systemCall("POST", "/api/v1/system/update/check", {}));
@@ -1353,7 +1205,7 @@ $("rmbtn").addEventListener("click", async () => {
   const pw = $("rmpw").value;
   $("rmerr").textContent = "";
   if (!pw) { $("rmerr").textContent = t("sys.rmpw"); $("rmpw").focus(); return; }
-  if (!await ask({ title: t("sys.rm.t"), text: t("sys.rm.m"), ok: t("sys.rm.ok"), danger: true })) return;
+  if (!await ask({ title: t("sys.rm.title"), text: t("sys.rm.message"), ok: t("sys.rm.ok"), danger: true })) return;
   $("rmbtn").disabled = true;
   try {
     const r = await post("/api/v1/system/uninstall", { password: pw });
@@ -1367,7 +1219,7 @@ $("rmbtn").addEventListener("click", async () => {
     }
     const v = await r.json().catch(() => ({}));
     if (r.status === 401 && v.code === "login_required") { show("signin"); return; }
-    $("rmerr").textContent = r.status === 401 ? t("sys.wrongpw") : r.status === 429 ? t("sys.wait", clock(v.retry_after_s || 0)) : (v.code && I18N.en["err." + v.code] ? t("err." + v.code) : v.error || t("failed"));
+    $("rmerr").textContent = r.status === 401 ? t("sys.wrongpw") : r.status === 429 ? t("sys.wait", { time: clock(v.retry_after_s || 0) }) : (v.code && has("err." + v.code) ? t("err." + v.code) : v.error || t("failed"));
   } catch (e) { $("rmerr").textContent = t("failed"); }
   finally { $("rmbtn").disabled = false; }
 });
@@ -1379,7 +1231,7 @@ function lockout(seconds) {
   let left = seconds;
   const tick = () => {
     if (left <= 0) { clearInterval(lockTimer); $("loginerr").textContent = ""; $("signinbtn").disabled = false; return; }
-    $("loginerr").textContent = t("signin.locked", clock(left));
+    $("loginerr").textContent = t("signin.locked", { time: clock(left) });
     $("signinbtn").disabled = true;
     left--;
   };
@@ -1401,7 +1253,7 @@ $("login").addEventListener("submit", async ev => {
     else if (r.status === 401) {
       wrongTries++;
       const left = Math.max(1, 5 - wrongTries); // the router locks its login after 5 failures in a row
-      $("loginerr").textContent = left === 1 ? t("signin.wrong1") : t("signin.wrong", left);
+      $("loginerr").textContent = t("signin.wrong", { count: left });
       $("pw").select();
     } else $("loginerr").textContent = t("signin.failed");
   } catch (e) { $("loginerr").textContent = t("unreachable"); }
@@ -1418,15 +1270,17 @@ for (const b of document.querySelectorAll(".signout")) {
 
 // ---- Language ----
 function applyLang() {
-  document.documentElement.lang = lang;
+  const root = document.documentElement;
+  root.lang = lang;
+  root.dir = RTL.includes(lang) ? "rtl" : "ltr";
   for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  for (const e of document.querySelectorAll("[data-ta]")) e.setAttribute("aria-label", t(e.dataset.ta));
   $("pname").placeholder = t("add.nameph");
-  for (const seg of document.querySelectorAll(".langseg")) {
-    seg.replaceChildren(...Object.keys(I18N).map(l => {
-      const b = button(I18N[l]["lang.name"], "", () => setLang(l));
-      b.setAttribute("aria-pressed", String(l === lang));
-      b.lang = l;
-      return b;
+  for (const s of document.querySelectorAll(".langsel")) {
+    s.replaceChildren(...Object.keys(LANGS).map(l => {
+      const o = el("option", "", LANGS[l]);
+      o.value = l; o.lang = l; o.selected = l === lang;
+      return o;
     }));
   }
   if (view === "app") {
@@ -1438,20 +1292,22 @@ function applyLang() {
     if (sys) renderSystem(sys);
   }
 }
-function setLang(l) {
-  lang = l;
+async function setLang(l) {
   try { localStorage.setItem("bp.lang", l); } catch (e) {}
+  await loadLang(l);
   applyLang();
 }
+for (const s of document.querySelectorAll(".langsel")) s.addEventListener("change", () => setLang(s.value));
 
-applyLang();
-route();
-// The first status read tells signed in from signed out; the section's own polling starts from there.
+// The chosen language loads first; then the first status read tells signed in from signed out,
+// and the section's own polling starts from there.
 (async () => {
+  await loadLang(lang);
+  applyLang();
+  route();
   try {
     const r = await fetch("/api/v1/status", { cache: "no-store" });
     if (r.status === 401) { show("signin"); return; }
-
     show("app");
   } catch (e) { show("app"); banner(t("unreachable")); }
 })();

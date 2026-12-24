@@ -59,17 +59,10 @@ func TestPageUsesEveryEndpointAndNoInlineHandlers(t *testing.T) {
 	}
 }
 
-// The owner's rule: no "root" in a headline, in any language of the page.
+// The owner's rule: no "root" in a headline of the markup (the strings: TestI18nHeadlinesNeverSayRoot).
 func TestPageHeadlinesNeverSayRoot(t *testing.T) {
 	page := string(indexHTML)
 	if m := regexp.MustCompile(`(?i)<(h1|h2|title)[^>]*>[^<]*(root|рут)`).FindString(page); m != "" {
 		t.Errorf("a headline says root: %q", m)
-	}
-	// Titles and labels in the dictionaries: keys ending in .title, .t, nav.*, sys.danger and the like.
-	titles := regexp.MustCompile(`"((?:nav|[a-z]+\.title|[a-z.]+\.t|sys\.(?:danger|remove|about|settings)))":\s*"([^"]*)"`)
-	for _, m := range titles.FindAllStringSubmatch(page, -1) {
-		if regexp.MustCompile(`(?i)\b(root|рут)`).MatchString(m[2]) {
-			t.Errorf("the title %s says root: %q", m[1], m[2])
-		}
 	}
 }
