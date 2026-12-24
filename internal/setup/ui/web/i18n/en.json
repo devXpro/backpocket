@@ -31,7 +31,7 @@
   "unsupported.rescan": "Search again",
   "home.title": "Your router",
   "home.firmware": "Firmware {fw}",
-  "home.tested": "Tested",
+  "home.tested": "Supported",
   "home.untested": "Untested",
   "home.status.absent": "Backpocket isn't running on this router.",
   "home.status.legacy": "An older Backpocket runs on this router. Updating moves your settings over and turns on updates over the air.",

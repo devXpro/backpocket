@@ -31,7 +31,7 @@
   "unsupported.rescan": "Искать снова",
   "home.title": "Ваш роутер",
   "home.firmware": "Прошивка {fw}",
-  "home.tested": "Проверена",
+  "home.tested": "Подходит",
   "home.untested": "Не проверена",
   "home.status.absent": "Backpocket на этом роутере не запущен.",
   "home.status.legacy": "На роутере работает старая версия Backpocket. Обновление перенесёт ваши настройки и включит обновления по воздуху.",
