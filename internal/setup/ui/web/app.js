@@ -1,10 +1,16 @@
 // Backpocket Setup page. It shows the state the program sends (server-sent events) and posts the user's answers.
-// It decides nothing itself. Texts come from the JSON catalogs in /assets/i18n.
+// It decides nothing itself. Texts come from the JSON catalogs in /assets/i18n (README.md there is for translators).
 (() => {
   'use strict';
 
   const token = new URLSearchParams(location.search).get('t') || '';
-  const LANGS = { en: 'English', ru: 'Русский' };
+  // The 14 languages of Pocket Router, by native name. Keep in step with i18n/*.json.
+  const LANGS = {
+    en: 'English', ru: 'Русский', uk: 'Українська', de: 'Deutsch', pl: 'Polski', es: 'Español', fr: 'Français',
+    it: 'Italiano', 'pt-BR': 'Português (Brasil)', nl: 'Nederlands', tr: 'Türkçe', ar: 'العربية',
+    'zh-Hans': '简体中文', 'zh-Hant': '繁體中文',
+  };
+  const RTL = new Set(['ar']);
   const APP_URL = 'https://apps.apple.com/app/id6842612310';
 
   let en = {};
@@ -20,12 +26,40 @@
   const $ = (sel, root = document) => root.querySelector(sel);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
+  // t is plain text with {name} placeholders filled in.
   function t(key, vars) {
     let s = dict[key] ?? en[key] ?? key;
     if (vars) for (const [k, v] of Object.entries(vars)) s = s.split('{' + k + '}').join(String(v));
     return s;
   }
-  const T = (key, vars) => esc(t(key, vars));
+
+  // T is HTML: the text escaped, each value isolated in <bdi>, so a path, a
+  // version or a browser name keeps its own direction inside Arabic text.
+  function T(key, vars) {
+    const s = dict[key] ?? en[key] ?? key;
+    if (!vars) return esc(s);
+    return s.split(/(\{[a-zA-Z]+\})/).map((part) => {
+      const m = /^\{([a-zA-Z]+)\}$/.exec(part);
+      return m && m[1] in vars ? `<bdi>${esc(vars[m[1]])}</bdi>` : esc(part);
+    }).join('');
+  }
+
+  // Plurals: "<key>.<category>" by Intl.PluralRules for the language, falling
+  // back to "<key>.other". {n} is the number, formatted for the language.
+  function pluralKey(key, n) {
+    const cat = new Intl.PluralRules(locale()).select(n);
+    const k = `${key}.${cat}`;
+    return (dict[k] ?? en[k]) !== undefined ? k : `${key}.other`;
+  }
+  const TP = (key, n, vars = {}) => T(pluralKey(key, n), { ...vars, n: num(n) });
+
+  // ---------- Numbers in the chosen language ----------
+  const locale = () => lang;
+  const num = (n, opts) => new Intl.NumberFormat(locale(), opts).format(n);
+  const megabytes = (bytes) => num(bytes / 1048576, {
+    style: 'unit', unit: 'megabyte', unitDisplay: 'short', minimumFractionDigits: 1, maximumFractionDigits: 1,
+  });
+  const percent = (fraction) => num(fraction, { style: 'percent', maximumFractionDigits: 0 });
 
   // ---------- Icons (stroke icons, 24 px grid) ----------
   const I = {
@@ -188,15 +222,14 @@
   function progressBar(p) {
     const total = p && p.total > 0 ? p.total : 0;
     const done = p ? p.done : 0;
-    const pct = total ? Math.min(100, Math.round((done / total) * 100)) : 0;
-    const mb = (n) => (n / 1048576).toFixed(1);
-    return `<div><div class="bar${total ? '' : ' indeterminate'}"><i data-width="${pct}"></i></div>` +
-      (total ? `<div class="bar-label"><span>${mb(done)} / ${mb(total)} MB</span><span>${pct}%</span></div>` : '') + '</div>';
+    const frac = total ? Math.min(1, done / total) : 0;
+    return `<div><div class="bar${total ? '' : ' indeterminate'}"><i data-width="${Math.round(frac * 100)}"></i></div>` +
+      (total ? `<div class="bar-label"><span>${esc(megabytes(done))} / ${esc(megabytes(total))}</span><span>${esc(percent(frac))}</span></div>` : '') + '</div>';
   }
 
   function fmtTime(sec) {
     sec = Math.max(0, Math.ceil(sec));
-    return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+    return num(Math.floor(sec / 60)) + ':' + num(sec % 60, { minimumIntegerDigits: 2 });
   }
 
   function routerCard(r) {
@@ -204,7 +237,7 @@
     return `<div class="router"><div class="router-art">${DEVICE}</div><div>` +
       `<div class="router-name">ZTE U60 Pro <span class="muted">${esc(r.model)}</span></div>` +
       `<div class="router-fw">${T('home.firmware', { fw: r.firmware || '?' })} ${badge}</div>` +
-      `<div class="router-fw">${esc(r.host)}</div></div></div>`;
+      `<div class="router-fw"><bdi class="ltr">${esc(r.host)}</bdi></div></div></div>`;
   }
 
   function tile(action, icon, title, sub, cls = '') {
@@ -275,7 +308,7 @@
       const d = s.data || {};
       let msg = '';
       if (d.lockSeconds > 0) msg = `<p class="msg bad" id="pw-msg">${I.lock}<span id="lock-text"></span></p>`;
-      else if (d.wrong) msg = `<p class="msg bad" id="pw-msg">${d.attemptsLeft === 1 ? T('password.wrong_one') : T('password.wrong', { n: d.attemptsLeft })}</p>`;
+      else if (d.wrong) msg = `<p class="msg bad" id="pw-msg"><span>${TP('password.wrong', d.attemptsLeft)}</span></p>`;
       else if (d.empty) msg = `<p class="msg bad" id="pw-msg">${T('password.empty')}</p>`;
       const body = `<div class="field"><label for="pw">${T('password.label')}</label>` +
         `<div class="pw"><input id="pw" type="password" autocomplete="current-password" spellcheck="false" ${d.wrong ? 'class="bad"' : ''}>` +
@@ -396,11 +429,11 @@
     ready: (s) => {
       const d = s.data || {};
       kind = !d.copy ? 'repair' : d.from || d.migrate ? 'update' : 'install';
-      const version = d.copy && d.from ? t('ready.version_update', { from: d.from, to: d.to }) : t('ready.version', { v: d.copy ? d.to : d.from });
+      const version = d.copy && d.from ? T('ready.version_update', { from: d.from, to: d.to }) : T('ready.version', { v: d.copy ? d.to : d.from });
       const items = [d.copy ? t('ready.copy') : t('ready.keep', { v: d.from })];
       if (d.migrate) items.push(t('ready.migrate'));
       items.push(t('ready.hook'), t('ready.restart'));
-      let body = `<p class="center"><span class="badge">${esc(version)}</span></p>` +
+      let body = `<p class="center"><span class="badge">${version}</span></p>` +
         `<ul class="checks">${items.map((x) => `<li>${I.check}<span>${esc(x)}</span></li>`).join('')}</ul>`;
       if (d.autoUpdates === '1') {
         body += `<label class="check"><input type="checkbox" id="updates-off" checked><div><b>${T('ready.updates.label')}</b>` +
@@ -571,12 +604,22 @@
     return res.ok ? res.json() : {};
   }
 
+  // matchLang maps a browser language tag to one of LANGS, or "".
+  function matchLang(tag) {
+    const parts = String(tag).toLowerCase().split(/[-_]/);
+    if (parts[0] === 'zh') {
+      return parts.some((p) => p === 'hant' || p === 'tw' || p === 'hk' || p === 'mo') ? 'zh-Hant' : 'zh-Hans';
+    }
+    if (parts[0] === 'pt') return 'pt-BR';
+    return LANGS[parts[0]] ? parts[0] : '';
+  }
+
   function pickLang() {
     const saved = localStorage.getItem('bp-setup-lang');
     if (saved && LANGS[saved]) return saved;
     for (const l of navigator.languages || [navigator.language || 'en']) {
-      const base = String(l).toLowerCase().split('-')[0];
-      if (LANGS[base]) return base;
+      const m = matchLang(l);
+      if (m) return m;
     }
     return 'en';
   }
@@ -585,7 +628,13 @@
     lang = code;
     dict = code === 'en' ? en : await loadLang(code);
     document.documentElement.lang = code;
+    document.documentElement.dir = RTL.has(code) ? 'rtl' : 'ltr';
     document.title = t('app.title');
+    $('#lang-name').textContent = LANGS[code];
+    for (const a of document.querySelectorAll('#lang-list [data-lang]')) {
+      if (a.dataset.lang === code) a.setAttribute('aria-current', 'true');
+      else a.removeAttribute('aria-current');
+    }
     $('#foot-line').textContent = t('footer.line');
     $('#about-btn').textContent = t('footer.about');
     $('#about-title').textContent = t('about.title');
@@ -593,6 +642,32 @@
     $('#about-close').textContent = t('about.close');
     updateAbout();
     render(true);
+  }
+
+  // The switcher: a compact menu of native names; the choice is remembered.
+  function langMenu() {
+    const menu = $('#lang-menu');
+    const list = $('#lang-list');
+    for (const [code, name] of Object.entries(LANGS)) {
+      const li = document.createElement('li');
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.dataset.lang = code;
+      b.lang = code;
+      b.dir = RTL.has(code) ? 'rtl' : 'ltr';
+      b.textContent = name;
+      li.appendChild(b);
+      list.appendChild(li);
+    }
+    list.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-lang]');
+      if (!b) return;
+      menu.open = false;
+      localStorage.setItem('bp-setup-lang', b.dataset.lang);
+      setLang(b.dataset.lang);
+    });
+    document.addEventListener('click', (e) => { if (menu.open && !menu.contains(e.target)) menu.open = false; });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') menu.open = false; });
   }
 
   function updateAbout() {
@@ -644,21 +719,9 @@
 
   async function init() {
     en = await loadLang('en');
-    const select = $('#lang');
-    for (const [code, name] of Object.entries(LANGS)) {
-      const o = document.createElement('option');
-      o.value = code;
-      o.textContent = name;
-      select.appendChild(o);
-    }
-    const code = pickLang();
-    select.value = code;
-    select.addEventListener('change', () => {
-      localStorage.setItem('bp-setup-lang', select.value);
-      setLang(select.value);
-    });
+    langMenu();
     $('#about-btn').addEventListener('click', () => $('#about').showModal());
-    await setLang(code);
+    await setLang(pickLang());
     connect();
   }
 

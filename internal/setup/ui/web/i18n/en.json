@@ -12,28 +12,23 @@
   "about.body": "Setup {setup} installs Backpocket {version} on the ZTE U60 Pro. It uses USB debugging (ADB), built into the router, turned on with your admin password. Nothing is flashed: Backpocket lives in one folder and you can remove it any time. Backpocket runs on the router with full system rights, like the router's own services.",
   "about.close": "Close",
   "about.site": "Backpocket on GitHub",
-
   "btn.home": "Back to start",
   "btn.retry": "Try again",
   "btn.cancel": "Cancel",
   "btn.continue": "Continue",
   "btn.details": "Details",
-
   "searching.title": "Looking for your router",
   "searching.body": "Checking this computer's network for a ZTE U60 Pro.",
-
   "no_router.title": "No router found",
   "no_router.body": "Connect this computer to the router's Wi-Fi, then search again.",
   "no_router.tip1": "Is the router on and done starting? That takes about a minute.",
   "no_router.tip2": "A VPN on this computer can hide the router. Pause it for now.",
   "no_router.tip3": "Setup looks at your network's gateway and at 192.168.0.1.",
   "no_router.rescan": "Search again",
-
   "unsupported.title": "This router isn't supported yet",
   "unsupported.body": "Backpocket runs on the ZTE U60 Pro (MU5250). This router says it is {model}.",
   "unsupported.unknown": "an unknown model",
   "unsupported.rescan": "Search again",
-
   "home.title": "Your router",
   "home.firmware": "Firmware {fw}",
   "home.tested": "Tested",
@@ -56,40 +51,32 @@
   "home.how": "Setup turns on USB debugging (ADB), built into the router, with your admin password. It copies Backpocket into one folder and restarts the router. Nothing is flashed, and you can remove it any time.",
   "home.windows_beta": "Windows support is new: nobody has run it on a real router yet. Tell us how it went.",
   "home.rescan": "Search again",
-
   "untested.title": "This firmware is untested",
   "untested.body": "Backpocket was tested on firmware STD_PL B02. Your router runs {fw}. It may well work, but nobody has tried it yet.",
   "untested.safe": "Setup only uses the router's own features and checks the router before it changes anything. You can remove Backpocket any time.",
   "untested.confirm": "I understand, and I want to try it on this firmware",
-
   "password.title": "Router admin password",
   "password.body": "The password you use for the router's web page. It goes only to the router, and Setup forgets it when it's done.",
   "password.label": "Admin password",
   "password.show": "Show",
   "password.hide": "Hide",
   "password.submit": "Sign in",
-  "password.wrong": "That password didn't work. {n} attempts left before the router locks sign-in for 5 minutes.",
-  "password.wrong_one": "That password didn't work. One attempt left before the router locks sign-in for 5 minutes.",
+  "password.wrong.one": "That password didn't work. {n} attempt left before the router locks sign-in for 5 minutes.",
+  "password.wrong.other": "That password didn't work. {n} attempts left before the router locks sign-in for 5 minutes.",
   "password.locked": "The router locked sign-in after too many wrong passwords. Try again in {time}.",
   "password.unlocked": "Sign-in is open again.",
   "password.empty": "Enter the password.",
-  "password.attempts": "{n} attempts left",
-
   "signing_in.title": "Signing in",
   "signing_in.body": "Checking the password with the router.",
-
   "prepare.title": "Getting Android's USB tool",
   "prepare.body": "A one-time download of adb from Google. Setup keeps it for next time.",
-
   "cable.title": "Plug in a USB cable",
   "cable.body": "Connect the router's USB-C port to this computer.",
   "cable.warn": "Use a data cable. Many cables only charge, and the router won't show up through them. A cable that came with a phone usually carries data.",
   "cable.note": "When you continue, the router's USB port switches to debugging. If this computer gets its internet through that cable, it pauses until the router restarts.",
   "cable.continue": "It's plugged in",
-
   "connecting.title": "Turning on USB debugging",
   "connecting.body": "Waiting for the router to show up over USB. This takes a few seconds.",
-
   "no_device.title": "The router didn't show up over USB",
   "no_device.none.body": "Most often the cable only charges.",
   "no_device.none.tip1": "Try another cable, one that carries data.",
@@ -102,10 +89,8 @@
   "no_device.several.body": "More than one new USB device appeared. Unplug phones and tablets, then try again.",
   "no_device.cancel": "Cancel",
   "no_device.cancel.sub": "The router's USB port goes back to normal.",
-
   "driver_download.title": "Getting Google's USB driver",
   "driver_download.body": "A one-time download from Google.",
-
   "driver.title": "One-time driver step",
   "driver.added": "Google's USB driver is ready on this computer. Now point the router at it:",
   "driver.not_added": "Windows didn't add the driver by itself. Point the router at it by hand:",
@@ -117,17 +102,14 @@
   "driver.devmgr": "Open Device Manager",
   "driver.folder": "Open the driver folder",
   "driver.done": "Done, look again",
-
   "no_usb_debug.title": "USB debugging isn't available",
   "no_usb_debug.body": "Your firmware doesn't offer USB debugging, and Backpocket installs only through the router's own features.",
   "no_usb_debug.why": "Firmware updates removed it on some models: China B28 and later, Hong Kong B04, and the MU5252. Nothing was changed on your router.",
-
   "checking.title": "Checking the router",
   "checking.body": "Read-only checks first. Nothing is changed yet.",
   "step.push": "Copying Backpocket to a temporary folder",
   "step.selftest": "Making sure it runs on this router",
   "step.selfcheck": "Checking space, tools and other add-ons",
-
   "problems.title": "Setup stopped before changing anything",
   "problems.body": "The router check found:",
   "problems.after": "Nothing was installed, and the USB port is back to normal.",
@@ -146,12 +128,10 @@
   "conflict.openu60": "Another dashboard or agent for the U60 (open-u60-pro, MU5250-OpenUI or OpenU60)",
   "conflict.init_sh": "A boot script in /data/init.sh (the mu5250_tweaking guide)",
   "conflict.dropbear": "An SSH server (dropbear, port 2222)",
-
   "conflicts.title": "Other add-ons are on this router",
   "conflicts.body": "Backpocket can run beside them, but two tools that change the same network settings can get in each other's way.",
   "conflicts.continue": "Install anyway",
   "conflicts.stop": "Stop here",
-
   "ready.title.install": "Ready to install",
   "ready.title.repair": "Ready to repair",
   "ready.title.update": "Ready to update",
@@ -170,7 +150,6 @@
   "ready.go.install": "Install",
   "ready.go.repair": "Repair",
   "ready.go.update": "Update",
-
   "working.title.install": "Installing Backpocket",
   "working.title.repair": "Repairing Backpocket",
   "working.title.update": "Updating Backpocket",
@@ -183,7 +162,6 @@
   "step.restart": "Restarting the router",
   "step.online": "Waiting for the router to come back",
   "step.verify": "Checking that Backpocket answers",
-
   "done.title.install": "Backpocket is installed",
   "done.title.repair": "Backpocket is back",
   "done.title.update": "Backpocket is updated",
@@ -207,33 +185,26 @@
   "wait.restart": "Restarting takes 1–2 minutes. Your computer may need a moment to reconnect to the router.",
   "wait.elapsed": "Waiting",
   "wait.late": "Still waiting: check that the router's screen is on.",
-
   "remove_confirm.title": "Remove Backpocket?",
   "remove_confirm.body": "Backpocket stops, takes its line out of the router's startup file, and deletes its folder, with your VPN profiles and device limits. Then the router restarts as stock.",
   "remove_confirm.go": "Remove Backpocket",
   "remove_confirm.back": "Keep it",
-
   "removing.title": "Removing Backpocket",
   "step.uninstall": "Removing Backpocket",
   "step.gone": "Checking it's gone",
-
   "removed.title": "Backpocket is removed",
   "removed.body": "Your router runs stock again.",
   "removed.updates": "If Setup turned off the router's automatic firmware updates, you can turn them back on in the router's page.",
   "removed.hook_left": "The router's startup file isn't shaped like the stock one, so its Backpocket line was left in place. It does nothing now that Backpocket's folder is gone.",
-
   "collecting.title": "Collecting diagnostics",
   "step.collect": "Reading logs and checks",
   "step.save": "Saving the zip",
-
   "diag_done.title": "Diagnostics saved",
   "diag_done.body": "The zip holds Backpocket's logs and checks. Passwords, tokens, keys and your VPN server's address are taken out.",
   "diag_done.reveal": "Show in folder",
   "diag_done.issue": "Open a GitHub issue and attach the zip",
-
   "failed.title": "Something went wrong",
   "broken.title": "This copy of Setup can't install",
-
   "err.payload": "This copy of Setup is damaged. Download it again from the Backpocket site.",
   "err.dev_build": "This is a development build: it carries a test stand-in, not Backpocket. Download Setup from the Backpocket site.",
   "err.download": "Couldn't download from Google. Check this computer's internet connection and try again.",

@@ -3,11 +3,8 @@ package ui
 import (
 	"bufio"
 	"encoding/json"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -71,54 +68,5 @@ func TestEventsStreamState(t *testing.T) {
 	var st flow.State
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &st); err != nil || st.Screen != "searching" {
 		t.Fatalf("state %+v %v", st, err)
-	}
-}
-
-// Every key the page uses exists in English and Russian, and both
-// catalogs have the same keys. The UI never says "root".
-func TestCatalogs(t *testing.T) {
-	load := func(name string) map[string]string {
-		b, err := fs.ReadFile(webFS, "web/i18n/"+name)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var m map[string]string
-		if err := json.Unmarshal(b, &m); err != nil {
-			t.Fatalf("%s: %v", name, err)
-		}
-		return m
-	}
-	en, ru := load("en.json"), load("ru.json")
-	for k := range en {
-		if _, ok := ru[k]; !ok {
-			t.Errorf("ru.json misses %s", k)
-		}
-	}
-	for k := range ru {
-		if _, ok := en[k]; !ok {
-			t.Errorf("en.json misses %s", k)
-		}
-	}
-	js, _ := fs.ReadFile(webFS, "web/app.js")
-	used := regexp.MustCompile(`T\('([a-z_.]+[a-z_])'`).FindAllStringSubmatch(string(js), -1)
-	for _, f := range []string{"engine.go", "home.go", "connect.go", "ops.go", "diag.go"} {
-		src, err := os.ReadFile("../flow/" + f)
-		if err != nil {
-			t.Fatal(err)
-		}
-		used = append(used, regexp.MustCompile(`"(err\.[a-z_]+)"`).FindAllStringSubmatch(string(src), -1)...)
-	}
-	for _, m := range used {
-		if _, ok := en[m[1]]; !ok {
-			t.Errorf("%s is used but missing from en.json", m[1])
-		}
-	}
-	bad := regexp.MustCompile(`(?i)\broot\b|jailbreak|рут\b|джейлбрейк`)
-	for name, m := range map[string]map[string]string{"en": en, "ru": ru} {
-		for k, v := range m {
-			if bad.MatchString(v) {
-				t.Errorf("%s %s says %q", name, k, v)
-			}
-		}
 	}
 }

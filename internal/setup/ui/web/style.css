@@ -64,6 +64,8 @@ body {
     var(--bg);
   background-attachment: fixed;
   font: 16px/1.55 system-ui, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Noto Sans",
+    "PingFang SC", "PingFang TC", "Hiragino Sans GB", "Microsoft YaHei", "Microsoft JhengHei", "Geeza Pro",
+    "Segoe UI Arabic", "Noto Sans Arabic",
     sans-serif;
 }
 @media (prefers-color-scheme: dark) {
@@ -102,29 +104,50 @@ button, input, select { font: inherit; color: inherit; }
   background: var(--tone-warn);
   letter-spacing: 0.01em;
 }
-.lang {
-  position: relative;
+.lang { position: relative; }
+.lang summary {
+  list-style: none;
   display: flex;
   align-items: center;
   gap: 6px;
   padding: 6px 12px;
   border: 1px solid var(--line);
   border-radius: 999px;
-  color: var(--muted);
-  background: var(--tile);
-}
-.lang svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; }
-.lang select {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  font-size: 14px;
-  padding-right: 2px;
-  cursor: pointer;
-  outline: none;
   color: var(--text);
+  background: var(--tile);
+  font-size: 14px;
+  cursor: pointer;
 }
-.lang select option { color: #0b1a2a; }
+.lang summary::-webkit-details-marker { display: none; }
+.lang summary svg { width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 1.6; }
+.lang ul {
+  position: absolute;
+  inset-inline-end: 0;
+  top: calc(100% + 8px);
+  z-index: 10;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  min-width: 200px;
+  max-height: 70vh;
+  overflow-y: auto;
+  background: var(--bg);
+  border: 1px solid var(--card-edge);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.lang li button {
+  display: block;
+  width: 100%;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: 14.5px;
+  text-align: start;
+  cursor: pointer;
+}
+.lang li button:hover, .lang li button[aria-current] { background: var(--tone-ok); }
 
 /* Card */
 main { flex: 1; width: 100%; max-width: 620px; margin: 0 auto; padding: 18px 20px 24px; }
@@ -211,7 +234,7 @@ p { margin: 0; }
 .callout.bad { background: var(--tone-bad); color: var(--text); }
 .callout.bad svg { color: var(--rose); }
 
-ul.plain, ol.plain { margin: 0; padding: 0 0 0 20px; color: var(--muted); display: grid; gap: 6px; }
+ul.plain, ol.plain { margin: 0; padding: 0; padding-inline-start: 20px; color: var(--muted); display: grid; gap: 6px; }
 ol.numbered { margin: 0; padding: 0; list-style: none; counter-reset: n; display: grid; gap: 10px; }
 ol.numbered li { counter-increment: n; display: flex; gap: 12px; align-items: flex-start; }
 ol.numbered li::before {
@@ -240,7 +263,7 @@ pre, code {
 code { padding: 2px 6px; border-radius: 6px; word-break: break-all; }
 pre { margin: 0; padding: 12px 14px; white-space: pre-wrap; word-break: break-all; }
 .codebox { position: relative; }
-.codebox .copy { position: absolute; top: 8px; right: 8px; }
+.codebox .copy { position: absolute; top: 8px; inset-inline-end: 8px; }
 
 /* Router card */
 .router {
@@ -283,7 +306,7 @@ pre { margin: 0; padding: 12px 14px; white-space: pre-wrap; word-break: break-al
   border: 1px solid transparent;
   border-radius: 16px;
   background: var(--tile);
-  text-align: left;
+  text-align: start;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, transform 0.15s;
 }
@@ -305,7 +328,7 @@ ol.steps li:last-child { padding-bottom: 0; }
 ol.steps li:not(:last-child)::after {
   content: "";
   position: absolute;
-  left: 13px;
+  inset-inline-start: 13px;
   top: 30px;
   bottom: 2px;
   width: 2px;
@@ -364,7 +387,8 @@ ol.steps li.s-done:not(:last-child)::after { background: var(--mint); opacity: 0
 .pw input {
   width: 100%;
   height: 54px;
-  padding: 0 84px 0 18px;
+  padding-block: 0;
+  padding-inline: 18px 84px;
   border-radius: 14px;
   border: 1.5px solid var(--line);
   background: var(--tile);
@@ -376,7 +400,7 @@ ol.steps li.s-done:not(:last-child)::after { background: var(--mint); opacity: 0
 .pw input.bad { border-color: var(--rose); }
 .pw .reveal {
   position: absolute;
-  right: 8px;
+  inset-inline-end: 8px;
   top: 8px;
   height: 38px;
   padding: 0 12px;
@@ -495,7 +519,7 @@ dialog.about .btn { min-height: 44px; }
 
 /* Inline message icons, code boxes, small buttons */
 .msg svg { flex: none; width: 18px; height: 18px; margin-top: 2px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-.codebox pre { padding-right: 56px; }
+.codebox pre { padding-inline-end: 56px; }
 .btn.small svg { width: 16px; height: 16px; }
 .app b { color: var(--text); font-size: 15.5px; }
 .row2 .btn { font-size: 15px; min-height: 48px; padding: 0 14px; }
@@ -504,7 +528,7 @@ dialog.about .btn { min-height: 44px; }
 .reach { display: grid; gap: 10px; }
 .reach-wait { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 54px; color: var(--muted); font-size: 15px; }
 .mini-spin { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--mint); animation: spin 0.9s linear infinite; }
-.reach .callout { text-align: left; }
+.reach .callout { text-align: start; }
 .reach .callout b { display: block; margin-bottom: 4px; color: var(--text); }
 .reach .callout p { margin: 0 0 8px; }
 .small-list { margin: 6px 0 8px; gap: 6px; font-size: 14px; }
@@ -512,3 +536,11 @@ dialog.about .btn { min-height: 44px; }
 .wait-note p + p { margin-top: 6px; }
 .wait-note .elapsed b { font-variant-numeric: tabular-nums; color: var(--text); }
 .wait-note .late { color: var(--amber); }
+
+/* Right to left (Arabic): the layout follows the logical properties above;
+   chevrons and the moving bar mirror; paths, commands and versions stay left
+   to right inside. */
+[dir="rtl"] .chev { transform: scaleX(-1); }
+[dir="rtl"] .bar.indeterminate > i { animation-name: slide-rtl; }
+@keyframes slide-rtl { from { transform: translateX(100%); } to { transform: translateX(-290%); } }
+pre, code, .ltr { direction: ltr; unicode-bidi: isolate; text-align: left; }
