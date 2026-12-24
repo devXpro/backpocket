@@ -125,8 +125,15 @@ Wi-Fi or USB, firewalls and VPNs. While the router restarts, the page shows the 
 minutes…", and after 3 minutes a hint to check the router's screen). A tab whose Setup has quit says so after 10 s of
 failed reconnects instead of spinning.
 
-**Languages:** `web/i18n/en.json` and `ru.json`. Add a language by adding `<code>.json` with the same keys and its
-name in `LANGS` in `app.js`; the catalog test checks that every catalog has every key and that no text says "root".
+**Languages:** Pocket Router's 14, one catalog each in `internal/setup/ui/web/i18n/`: `en`, `ru`, `uk`, `de`, `pl`,
+`es`, `fr`, `it`, `pt-BR`, `nl`, `tr`, `ar` (right to left), `zh-Hans`, `zh-Hant`. English and Russian are written;
+the other 12 start as copies of English. Translators: `internal/setup/ui/web/i18n/README.md`. The page picks the
+browser's language (`zh-CN`/`zh-SG` → `zh-Hans`, `zh-TW`/`zh-HK` → `zh-Hant`, any `pt` → `pt-BR`, otherwise
+English), and a menu of native names switches it (remembered in the browser). Arabic sets `dir="rtl"`; the CSS uses
+logical properties, chevrons mirror, and paths, commands and values stay left to right. Numbers, sizes and times go
+through `Intl` in the chosen language, plurals through `Intl.PluralRules` (`<key>.one`, `.few`, … `.other`). The
+catalog tests check that every catalog has exactly en's keys (plural forms aside), the same placeholders, valid JSON,
+and no "root"; a new language also needs its native name in `LANGS` in `app.js`.
 
 ## Pinned downloads
 
