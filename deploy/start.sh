@@ -21,7 +21,8 @@
 #   DISABLE is created and the router runs as stock.
 # - If the owner left the tunnel on, the kill switch is armed at once (IPv4 and IPv6), before the daemon is ready.
 # - After the firmware's boot marker the daemon runs. After an exit the launcher waits 5 s, doubling up to 60 s; a
-#   run of 10 minutes or more starts again from 5 s.
+#   run of 10 minutes or more starts again from 5 s. While an update is pending it always waits 5 s, so a broken
+#   update is rolled back in about half a minute.
 # - An update the updater swapped in (pending-update, until the new build has run healthy for 5 minutes) gets 5 failed
 #   starts, counted across boots in pending-fails; then it is rolled back to the .prev build (rolled-back says why)
 #   and the launcher goes on. A rollback that fails is a reason to give up.
@@ -233,8 +234,13 @@ while :; do
 			break
 		fi
 	fi
-	log "backpocket exited with $code after $((end - start)) s, starting again in $delay s"
-	sleep "$delay"
-	delay=$((delay * 2))
-	[ "$delay" -gt 60 ] && delay=60
+	if [ -e "$DIR/pending-update" ]; then
+		pause=5 # an update on trial gets its tries quickly: the page is down until it runs or is rolled back
+	else
+		pause=$delay
+		delay=$((delay * 2))
+		[ "$delay" -gt 60 ] && delay=60
+	fi
+	log "backpocket exited with $code after $((end - start)) s, starting again in $pause s"
+	sleep "$pause"
 done
