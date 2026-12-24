@@ -117,6 +117,7 @@ One device's traffic and speed limit (`GET /api/v1/clients` lists them; reset an
 | `today`, `month` | bytes; `down` = router → device (the station's tx counter), `up` = device → router (rx) |
 | `counting_since` | RFC 3339, UTC: where `month` starts, the later of the monthly period start (local midnight of the router's "clear day", `zwrt_data get_wwandst_clearday`; the 1st when that is off) and the last manual reset. `today` starts at the later of local midnight and the last reset. |
 | `limit` | absent = none; a direction at 0 = unlimited |
+| `self` | **new**, only in `GET /api/v1/clients`: `true` on the device that sent the request (its IP → MAC through the router's ARP and IPv6 neighbour tables, as for the 500 kbit/s floor of `POST /api/v1/clients/limit`); absent on every other device, and absent in the answers of reset and limit |
 
 Counters come from the Wi-Fi driver (`iw dev wlanX station dump`), the only per-device numbers on this router that see
 traffic the IPA hardware offload forwards. They cover Wi-Fi clients only (USB and cable clients are not listed).
@@ -494,3 +495,6 @@ mark are fine.
     the one file an update downloads; the uninstall answers after STOP and the hook removal, and with their errors.
     The page and the API follow the LAN's address when the owner changes it (the Host check with them). The
     uninstall's `202` may hold `"hook_left": true` (an unusual rc.local keeps its line).
+21. **`self` in the Client** (additive): `GET /api/v1/clients` marks the requester's own device with `"self": true`, found
+    the same way as the own-device floor of `POST /api/v1/clients/limit`, so a client can show "This device" and offer
+    only limits from 500 kbit/s there. Absent everywhere else; older builds never send it.

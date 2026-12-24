@@ -3,263 +3,663 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-5cMCtwkf880HIbCY9dvmOgdpTYQh/l5XOX0PaQyioBo='; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Backpocket">
-<meta name="theme-color" content="#0b0d10">
+<meta name="theme-color" content="#f2f4f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#04101c" media="(prefers-color-scheme: dark)">
 <title>Backpocket</title>
 <style>
-  :root { --bg:#0b0d10; --card:#14181d; --text:#e8edf2; --dim:#8b96a3; --on:#2ecc71; --wait:#f5a623; --off:#5a6573; --err:#ff5c5c; --line:#1f252c; --blue:#2b6cff; }
-  * { box-sizing: border-box; }
-  body { margin:0; min-height:100vh; background:var(--bg); color:var(--text);
-         font:16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
-         display:flex; flex-direction:column; align-items:center; padding:max(24px, env(safe-area-inset-top)) 20px 32px; }
-  h1 { font-size:15px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--dim); margin:8px 0 28px; }
-  .ring { width:220px; height:220px; border-radius:50%; border:none; cursor:pointer; position:relative;
-          background:radial-gradient(circle at 50% 40%, #1c222a, #101317); color:var(--text);
-          box-shadow:0 0 0 6px var(--card), 0 0 0 8px var(--c, var(--off)), 0 0 60px -10px var(--c, transparent);
-          transition:box-shadow .3s; -webkit-tap-highlight-color:transparent; }
-  .ring:active { transform:scale(.98); }
-  .ring[disabled] { opacity:.6; cursor:wait; }
-  .ring .big { display:block; font-size:44px; font-weight:700; letter-spacing:.04em; }
-  .ring .small { display:block; margin-top:6px; font-size:14px; color:var(--dim); }
-  .state { margin:28px 0 6px; font-size:20px; font-weight:600; text-align:center; }
-  .hint { color:var(--dim); font-size:14px; text-align:center; max-width:320px; }
-  .card { margin-top:28px; width:100%; max-width:360px; background:var(--card); border-radius:16px; padding:6px 16px; }
-  .row { display:flex; justify-content:space-between; gap:12px; padding:11px 0; border-bottom:1px solid var(--line); font-size:15px; }
-  .row:last-child { border-bottom:none; }
-  .row span:first-child { color:var(--dim); }
-  .row span:last-child { text-align:right; word-break:break-word; }
-  .err { margin-top:16px; color:var(--err); font-size:14px; max-width:360px; text-align:center; word-break:break-word; }
-  #login { display:none; width:100%; max-width:360px; margin-top:12px; }
-  #login p { color:var(--dim); font-size:14px; text-align:center; margin:0 0 18px; }
-  input[type=text], input[type=password], textarea { width:100%; padding:14px 16px; border-radius:12px; border:1px solid #232a32;
-                 background:var(--card); color:var(--text); font-size:17px; outline:none; font-family:inherit; }
-  input[type=text]:focus, input[type=password]:focus, textarea:focus { border-color:#3a4654; }
-  #login button, .primary { width:100%; margin-top:12px; padding:14px; border:none; border-radius:12px; background:var(--blue);
-                  color:#fff; font-size:17px; font-weight:600; }
-  #login button[disabled], .primary[disabled], .secondary[disabled] { opacity:.5; }
-  #main { display:none; flex-direction:column; align-items:center; width:100%; }
-  .logout { margin-top:22px; background:none; border:none; color:var(--dim); font-size:14px; text-decoration:underline; }
-  .head { width:100%; max-width:360px; margin-top:28px; display:flex; justify-content:space-between; align-items:baseline; padding:0 4px; }
-  .head span { font-size:13px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
-  .link { background:none; border:none; color:var(--blue); font-size:15px; padding:0; }
-  #plist { margin-top:8px; padding:0 16px; }
-  .prof { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--line);
-          cursor:pointer; -webkit-tap-highlight-color:transparent; }
-  .prof:last-child { border-bottom:none; }
-  .prof .txt { flex:1; min-width:0; }
-  .prof .name { font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .prof .sub { font-size:13px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .prof .mark { color:var(--on); font-size:20px; width:22px; text-align:center; }
-  .prof.active .name { font-weight:600; }
-  .prof .act { background:none; border:1px solid #2a323b; color:var(--text); border-radius:10px; padding:6px 10px; font-size:14px; }
-  .prof .act.del { color:var(--err); }
-  .empty { color:var(--dim); font-size:14px; padding:14px 0; text-align:center; }
-  .secondary { width:100%; max-width:360px; margin-top:12px; padding:13px; border-radius:12px; border:1px dashed #2f3842;
-               background:none; color:var(--text); font-size:16px; }
-  #addform { display:none; padding:16px; }
-  #addform label { display:block; font-size:13px; color:var(--dim); margin:0 0 6px 2px; }
-  .seg { display:flex; margin:14px 0 12px; background:#0f1317; border-radius:10px; padding:3px; }
-  .seg button { flex:1; border:none; background:none; color:var(--dim); padding:8px 4px; border-radius:8px; font-size:14px; }
-  .seg button.on { background:#232a32; color:var(--text); }
-  textarea { min-height:150px; font:13px/1.4 ui-monospace, Menlo, monospace; resize:vertical; }
-  .file { width:100%; padding:12px 0; color:var(--dim); font-size:14px; }
-  .note { color:var(--dim); font-size:13px; margin:6px 2px 0; }
-  #preview { display:none; margin:14px 0 0; padding:2px 14px; background:#0f1317; }
-  .buttons { display:flex; gap:10px; }
-  .buttons button { flex:1; }
-  .cancel { margin-top:12px; padding:14px; border-radius:12px; border:1px solid #2a323b; background:none; color:var(--text); font-size:17px; }
-  .warn { color:var(--wait); }
-  .section { width:100%; max-width:360px; margin:8px 0 18px; padding:0 4px; font-size:22px; font-weight:700; }
-  .section.later { margin-top:40px; }
-  #dlist { margin-top:8px; padding:0 16px; }
-  .dev { padding:12px 0; border-bottom:1px solid var(--line); }
-  .dev:last-child { border-bottom:none; }
-  .dev .top { display:flex; align-items:center; gap:12px; cursor:pointer; -webkit-tap-highlight-color:transparent; }
-  .dev .txt { flex:1; min-width:0; }
-  .dev .name { font-size:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .dev .sub { font-size:13px; color:var(--dim); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .dev.off .name { color:var(--dim); }
-  .dev .speed { font-size:13px; color:var(--dim); text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; line-height:1.3; }
-  .dev .more { display:none; margin-top:10px; }
-  .dev.open .more { display:block; }
-  .dev .line { display:flex; justify-content:space-between; gap:12px; font-size:14px; padding:5px 0; }
-  .dev .line span:first-child { color:var(--dim); }
-  .dev .line span:last-child { font-variant-numeric:tabular-nums; text-align:right; }
-  .dev select { background:#0f1317; color:var(--text); border:1px solid #2a323b; border-radius:8px; padding:5px 6px; font-size:14px; }
-  .dev .act { margin-top:8px; background:none; border:1px solid #2a323b; color:var(--err); border-radius:10px; padding:6px 10px; font-size:14px; }
-  .dev .lim { color:var(--wait); }
-  #dnote { width:100%; max-width:360px; margin-top:8px; padding:0 4px; color:var(--wait); font-size:13px; }
-  #syscard { margin-top:8px; }
-  .row .seg { margin:0; padding:2px; flex:none; word-break:normal; }
-  .row .seg button { flex:none; padding:4px 12px; font-size:14px; white-space:nowrap; }
-  .switch { position:relative; width:46px; height:28px; flex:none; }
-  .switch input { position:absolute; opacity:0; width:0; height:0; }
-  .switch span { position:absolute; inset:0; background:#2a323b; border-radius:14px; cursor:pointer; transition:background .2s; }
-  .switch span::before { content:""; position:absolute; width:22px; height:22px; left:3px; top:3px; background:#fff; border-radius:50%; transition:transform .2s; }
-  .switch input:checked + span { background:var(--on); }
-  .switch input:checked + span::before { transform:translateX(18px); }
-  .switch input:disabled + span { opacity:.5; }
-  #snotes { display:block; width:100%; max-width:360px; margin-top:10px; padding:0 4px; color:var(--blue); font-size:14px; text-decoration:none; }
-  .danger { padding:14px 16px; }
-  .danger p { color:var(--dim); font-size:14px; margin:0 0 12px; }
-  .danger-btn { width:100%; margin-top:12px; padding:14px; border:none; border-radius:12px; background:#3a1518; color:var(--err); font-size:17px; font-weight:600; }
-  .danger-btn[disabled] { opacity:.5; }
-  #removed { display:none; max-width:360px; text-align:center; margin-top:40px; }
-  #removed p { color:var(--dim); font-size:15px; }
+:root {
+  color-scheme: light dark;
+  --bg:#f2f4f7; --card:#fff; --fill:#eef1f5; --text:#0b1622; --dim:#5f6b79; --faint:#98a3af;
+  --line:rgba(11,22,34,.1); --accent:#08916c; --mint:#3be3b2; --on-mint:#04101c;
+  --ok:#0b9b72; --wait:#b86e00; --off:#8b96a3; --err:#d42a37; --err-bg:rgba(212,42,55,.08); --wait-bg:rgba(184,110,0,.09);
+  --shadow:0 1px 2px rgba(11,22,34,.05), 0 6px 20px rgba(11,22,34,.05); --edge:transparent;
+  --bar:rgba(242,244,247,.82); --scrim:rgba(4,16,28,.32); --dev:linear-gradient(160deg,#6d7cf5,#4b55d8);
+  --r:16px; --font:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#04101c; --card:#0b1a29; --fill:#132638; --text:#eaf1f7; --dim:#8d9db0; --faint:#5e7184;
+    --line:rgba(255,255,255,.08); --accent:#3be3b2;
+    --ok:#3be3b2; --wait:#f5b041; --off:#6f8093; --err:#ff6b6b; --err-bg:rgba(255,107,107,.1); --wait-bg:rgba(245,176,65,.1);
+    --shadow:none; --edge:rgba(255,255,255,.06); --bar:rgba(4,16,28,.78); --scrim:rgba(0,0,0,.55);
+  }
+}
+* { box-sizing:border-box; }
+html { -webkit-text-size-adjust:100%; }
+body { margin:0; min-height:100vh; background:var(--bg); color:var(--text); font:16px/1.4 var(--font); -webkit-tap-highlight-color:transparent; }
+body:has(dialog[open]) { overflow:hidden; }
+[hidden] { display:none !important; }
+button, input, select, textarea { font:inherit; color:inherit; }
+button { cursor:pointer; }
+button:disabled { cursor:default; opacity:.5; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+a { color:var(--accent); }
+svg.i { width:22px; height:22px; flex:none; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.num { font-variant-numeric:tabular-nums; }
+
+/* Shell */
+#app { min-height:100vh; }
+.nav { display:flex; }
+.nav a { display:flex; align-items:center; gap:12px; color:var(--dim); text-decoration:none; border-radius:12px; min-height:44px; }
+.nav a[aria-current="page"] { color:var(--accent); }
+.nav .dot { width:8px; height:8px; border-radius:50%; margin-inline-start:auto; background:transparent; }
+.nav .dot.ok { background:var(--ok); } .nav .dot.wait { background:var(--wait); }
+.brand { display:flex; align-items:center; gap:10px; font-weight:700; font-size:18px; letter-spacing:-.01em; }
+.logo { width:32px; height:32px; border-radius:9px; background:linear-gradient(160deg,#103049,#04101c); box-shadow:inset 0 0 0 1px rgba(59,227,178,.22); display:grid; place-items:center; flex:none; }
+.logo svg { width:20px; height:20px; fill:none; stroke:#3be3b2; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+main { padding:0 16px calc(96px + env(safe-area-inset-bottom)); }
+.content { max-width:640px; margin:0 auto; }
+.topbar { position:sticky; top:0; z-index:5; height:calc(48px + env(safe-area-inset-top)); padding-top:env(safe-area-inset-top);
+          display:flex; align-items:center; justify-content:center; background:var(--bar);
+          -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
+          border-bottom:.5px solid transparent; margin:0 calc(-1 * max(16px, env(safe-area-inset-right))) 0 calc(-1 * max(16px, env(safe-area-inset-left))); transition:border-color .2s; }
+.topbar span { font-weight:600; font-size:17px; opacity:0; transition:opacity .2s; }
+.topbar.stuck { border-bottom-color:var(--line); }
+.topbar.stuck span { opacity:1; }
+h1 { font-size:34px; line-height:1.15; font-weight:700; letter-spacing:-.02em; margin:4px 4px 18px; }
+.side-foot { display:none; }
+
+@media (max-width: 899px) {
+  .nav { position:fixed; z-index:6; left:0; right:0; bottom:0; justify-content:space-around;
+         padding:6px max(8px, env(safe-area-inset-left)) calc(6px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-right));
+         background:var(--bar); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
+         border-top:.5px solid var(--line); }
+  .nav .brand, .nav .dot { display:none; }
+  .nav a { flex:1; max-width:140px; flex-direction:column; gap:2px; justify-content:center; font-size:11px; font-weight:500; padding:4px 0; }
+  .nav a svg.i { width:26px; height:26px; }
+  main { padding-left:max(16px, env(safe-area-inset-left)); padding-right:max(16px, env(safe-area-inset-right)); }
+}
+@media (min-width: 900px) {
+  #app { display:grid; grid-template-columns:260px 1fr; }
+  .nav { position:sticky; top:0; height:100vh; flex-direction:column; gap:4px; padding:28px 16px 20px; border-inline-end:1px solid var(--line); }
+  .nav .brand { margin:0 8px 26px; }
+  .nav a { padding:0 12px; font-weight:500; font-size:15px; color:var(--text); }
+  .nav a:hover { background:var(--fill); }
+  .nav a[aria-current="page"] { background:var(--fill); color:var(--accent); }
+  .nav a svg.i { color:var(--dim); }
+  .nav a[aria-current="page"] svg.i { color:var(--accent); }
+  .side-foot { display:flex; flex-direction:column; gap:12px; margin-top:auto; padding:0 4px; }
+  main { padding:40px 48px 64px; }
+  .content { max-width:880px; margin:0; }
+  .topbar { display:none; }
+  .phone-only { display:none !important; }
+}
+
+/* Cards and rows */
+.card { background:var(--card); border-radius:var(--r); box-shadow:var(--shadow); border:1px solid var(--edge); overflow:hidden; }
+.group { margin:0 0 26px; }
+.gh { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin:0 16px 7px; color:var(--dim); font-size:13px;
+      font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+.gh button { text-transform:none; letter-spacing:0; font-size:15px; font-weight:500; }
+.foot { margin:7px 16px 0; color:var(--dim); font-size:13px; }
+.row { display:flex; align-items:center; gap:12px; min-height:48px; padding:11px 16px; position:relative; }
+.row + .row::before, #scheck::before, #addbtn::before { content:""; position:absolute; top:0; inset-inline:16px 0; border-top:1px solid var(--line); }
+.row .k { flex:1 1 auto; min-width:min(9em, 40%); overflow-wrap:break-word; }
+.row .v { color:var(--dim); text-align:end; flex:0 1 auto; min-width:0; overflow-wrap:anywhere; }
+.sub { color:var(--dim); font-size:13px; }
+.ell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+a.row { text-decoration:none; }
+button.row { width:100%; border:0; background:none; text-align:start; font-size:16px; }
+button.row:hover:not(:disabled) { background:var(--fill); }
+.link { border:0; background:none; color:var(--accent); padding:0; font-weight:500; min-height:44px; }
+.link.danger, .row.danger { color:var(--err); }
+.row.action { color:var(--accent); font-weight:500; }
+.btn { display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:48px; padding:12px 18px; border:0; border-radius:12px;
+       background:var(--mint); color:var(--on-mint); font-size:17px; font-weight:600; text-decoration:none; }
+.btn.wide { width:100%; }
+.btn.quiet { background:var(--fill); color:var(--text); }
+.btn.danger { background:var(--err-bg); color:var(--err); }
+.btn:hover:not(:disabled) { filter:brightness(1.04); }
+input[type=text], input[type=password], textarea { width:100%; min-height:48px; padding:12px 14px; border-radius:12px; border:1px solid var(--line);
+       background:var(--fill); outline:none; font-size:17px; }
+input[type=text]:focus, input[type=password]:focus, textarea:focus { border-color:var(--accent); }
+textarea { min-height:150px; font:13px/1.45 ui-monospace, "SF Mono", Menlo, monospace; resize:vertical; }
+label.f { display:block; font-size:13px; color:var(--dim); margin-block:0 6px; margin-inline:2px 0; }
+.msg { color:var(--err); font-size:14px; min-height:0; margin:10px 2px 0; overflow-wrap:anywhere; }
+.msg:empty { display:none; }
+.note { padding:12px 14px; border-radius:12px; font-size:14px; background:var(--wait-bg); color:var(--text); margin:0 0 14px; }
+.note.err { background:var(--err-bg); }
+.note:empty { display:none; }
+
+/* Segmented control and switch */
+.seg { display:inline-flex; background:var(--fill); border-radius:10px; padding:3px; gap:2px; }
+.seg button { border:0; background:none; border-radius:8px; padding:6px 14px; min-height:34px; font-size:14px; font-weight:500; color:var(--dim); white-space:nowrap; }
+.seg button[aria-pressed="true"] { background:var(--card); color:var(--text); box-shadow:0 1px 3px rgba(0,0,0,.12); }
+@media (prefers-color-scheme: dark) { .seg button[aria-pressed="true"] { background:#24384d; } }
+.seg.full { display:flex; } .seg.full button { flex:1; }
+.sw { position:relative; width:51px; height:31px; flex:none; border:0; padding:0; border-radius:16px; background:var(--fill); transition:background .2s; }
+.sw::after { content:""; position:absolute; inset-inline-start:2px; top:2px; width:27px; height:27px; border-radius:50%; background:#fff; box-shadow:0 2px 4px rgba(0,0,0,.2); transition:transform .2s; }
+.sw[aria-checked="true"] { background:var(--mint); }
+.sw[aria-checked="true"]::after { transform:translateX(20px); }
+.sw.big { width:72px; height:42px; border-radius:21px; }
+.sw.big::after { width:36px; height:36px; inset-inline-start:3px; top:3px; }
+.sw.big[aria-checked="true"]::after { transform:translateX(30px); }
+@media (prefers-color-scheme: light) { .sw[aria-checked="false"] { background:#dde2e8; } }
+@media (prefers-color-scheme: dark) { .sw[aria-checked="false"] { background:#2b3e53; } }
+
+/* VPN */
+.hero { padding:18px 18px 16px; display:flex; align-items:center; gap:14px; }
+.badge { width:52px; height:52px; border-radius:15px; display:grid; place-items:center; flex:none; color:var(--off); background:var(--fill); transition:color .3s, background .3s; }
+.badge svg.i { width:28px; height:28px; }
+.st-ok .badge { color:var(--ok); background:rgba(59,227,178,.16); }
+.st-wait .badge { color:var(--wait); background:var(--wait-bg); }
+.hero .k { flex:1; min-width:0; }
+.hero .title { font-size:22px; font-weight:700; letter-spacing:-.01em; }
+.st-ok .hero .title { color:var(--ok); } .st-wait .hero .title { color:var(--wait); }
+.tiles { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--line); }
+.tile { padding:12px 18px; min-width:0; }
+.tile:nth-child(odd) { border-inline-end:1px solid var(--line); }
+.tile:nth-child(n+3) { border-top:1px solid var(--line); }
+.tile .sub { margin-bottom:2px; }
+.tile .val { font-size:17px; font-weight:600; overflow-wrap:break-word; }
+@media (min-width: 700px) {
+  .tiles { grid-template-columns:repeat(4, 1fr); }
+  .tile { border-inline-end:1px solid var(--line); border-top:0 !important; }
+  .tile:last-child { border-inline-end:0; }
+}
+.kill { display:flex; gap:12px; align-items:flex-start; padding:13px 18px; border-top:1px solid var(--line); }
+.kill svg.i { margin-top:1px; color:var(--dim); }
+.kill.on svg.i { color:var(--ok); }
+.hero-err { margin:0 18px 16px; }
+.prof .mark { width:24px; color:var(--accent); flex:none; display:grid; place-items:center; }
+.prof.active .name { font-weight:600; }
+.mini { display:grid; place-items:center; flex:none; border:1px solid var(--line); background:none; border-radius:10px; width:44px; min-height:40px; padding:0; color:var(--accent); }
+.mini svg.i { width:20px; height:20px; }
+.mini.danger { color:var(--err); }
+
+/* Devices */
+.toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; margin:0 0 16px; flex-wrap:wrap; }
+.toolbar .sub { margin-inline-start:4px; }
+.dev { cursor:pointer; }
+.dicon { width:38px; height:38px; border-radius:10px; display:grid; place-items:center; flex:none; color:#fff; background:var(--dev); }
+.dicon svg.i { width:21px; height:21px; }
+.dev.off .dicon { background:var(--fill); color:var(--faint); }
+.dev .name { display:flex; align-items:center; gap:6px; min-width:0; }
+.dev .name > span:first-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.tort { color:#e88a00; display:inline-flex; } .tort svg.i { width:18px; height:18px; }
+.me { font-size:11px; font-weight:600; color:var(--accent); background:rgba(59,227,178,.14); padding:2px 7px; border-radius:6px; white-space:nowrap; }
+.speed { color:var(--dim); font-size:13px; text-align:end; line-height:1.35; white-space:nowrap; }
+.chev { color:var(--faint); width:16px; height:16px; }
+.dev .sub .me { margin-inline-end:6px; }
+@media (max-width: 759px) { .dev .chev { display:none; } }
+.empty { color:var(--dim); text-align:center; padding:22px 16px; font-size:15px; }
+
+/* System */
+.bar { height:6px; border-radius:3px; background:var(--fill); overflow:hidden; margin:10px 0 6px; }
+.bar > i { display:block; height:100%; width:0; background:var(--mint); border-radius:3px; transition:width .4s; }
+.bar.indef > i { width:35%; animation:slide 1.3s ease-in-out infinite; }
+@keyframes slide { from { transform:translateX(-100%); } to { transform:translateX(290%); } }
+.upd { padding:16px; border-top:1px solid var(--line); }
+.upd .title { font-size:17px; font-weight:600; }
+.upd .acts { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; align-items:center; }
+.upd.warn { background:var(--wait-bg); }
+.danger-card { padding:16px; }
+.danger-card p { margin:0 0 14px; color:var(--dim); font-size:14px; }
+.danger-card .btn { margin-top:12px; }
+
+/* Sign-in and removed */
+.center { min-height:100vh; display:grid; place-items:center; padding:24px 16px calc(24px + env(safe-area-inset-bottom)); }
+.solo { width:100%; max-width:380px; padding:28px 24px 22px; }
+.solo .brand { justify-content:center; font-size:22px; margin-bottom:8px; }
+.solo .logo { width:44px; height:44px; border-radius:12px; } .solo .logo svg { width:26px; height:26px; }
+.solo p { color:var(--dim); text-align:center; margin:0 0 20px; font-size:15px; }
+.solo .btn { margin-top:12px; }
+.solo .langs { display:flex; justify-content:center; margin-top:18px; }
+
+/* Sheets and alerts */
+dialog { border:0; padding:0; color:var(--text); background:var(--card); }
+dialog::backdrop { background:var(--scrim); }
+.sheet { position:fixed; margin:0; inset:auto 0 0 0; width:100%; max-width:100%; max-height:92vh; border-radius:18px 18px 0 0;
+         box-shadow:0 -10px 40px rgba(0,0,0,.2); animation:up .28s cubic-bezier(.2,.8,.2,1); }
+.sheet > .in { display:flex; flex-direction:column; max-height:92vh; }
+.sheet .hd { display:flex; align-items:center; gap:12px; padding:14px 16px 12px; border-bottom:1px solid var(--line); }
+.sheet .hd .k { flex:1; min-width:0; font-size:17px; font-weight:600; }
+.sheet .bd { overflow:auto; padding:18px 16px calc(20px + env(safe-area-inset-bottom)); background:var(--bg); flex:1; }
+.sheet .grab { width:36px; height:5px; border-radius:3px; background:var(--line); margin:8px auto -4px; }
+.x { width:36px; height:36px; border-radius:50%; border:0; background:var(--fill); color:var(--dim); display:grid; place-items:center; flex:none; }
+.x svg.i { width:18px; height:18px; }
+@media (min-width: 760px) {
+  .sheet { inset-block:0; inset-inline:auto 0; height:100%; max-height:100%; width:440px; border-radius:0; box-shadow:-10px 0 40px rgba(0,0,0,.18); animation:side .28s cubic-bezier(.2,.8,.2,1); }
+  .sheet > .in { height:100%; max-height:100%; }
+  .sheet .grab { display:none; }
+  .sheet .hd { padding:18px 20px 14px; }
+  .sheet .bd { padding:20px; }
+}
+@keyframes up { from { transform:translateY(100%); } }
+@keyframes side { from { transform:translateX(100%); } }
+.alert { width:min(320px, calc(100% - 48px)); border-radius:16px; text-align:center; animation:pop .2s ease-out; }
+.alert .in { padding:20px 18px 6px; }
+.alert h2 { font-size:17px; font-weight:600; margin:0 0 6px; }
+.alert p { margin:0 0 14px; font-size:14px; color:var(--dim); }
+.alert input { margin:0 0 14px; }
+.alert .ab { display:flex; border-top:1px solid var(--line); }
+.alert .ab button { flex:1; min-height:48px; border:0; background:none; color:var(--accent); font-size:17px; }
+.alert .ab button + button { border-inline-start:1px solid var(--line); font-weight:600; }
+.alert .ab button.danger { color:var(--err); }
+@keyframes pop { from { transform:scale(1.08); opacity:0; } }
+#toast { position:fixed; z-index:20; left:50%; bottom:calc(92px + env(safe-area-inset-bottom)); transform:translateX(-50%);
+         max-width:min(440px, calc(100% - 32px)); background:#18293a; color:#fff; padding:12px 16px; border-radius:12px; font-size:15px;
+         box-shadow:0 8px 30px rgba(0,0,0,.25); }
+@media (min-width: 900px) { #toast { bottom:28px; left:calc(50% + 130px); } [dir="rtl"] #toast { left:calc(50% - 130px); } }
+#banner { margin:0 0 16px; }
+/* Language menu */
+.lang { position:relative; display:inline-flex; align-items:center; gap:8px; color:var(--dim); }
+.lang select { -webkit-appearance:none; appearance:none; min-height:44px; padding-block:0; padding-inline:12px 32px; border:1px solid var(--line);
+               border-radius:12px; background:var(--fill); color:var(--text); font-size:15px; cursor:pointer; max-width:100%; }
+.lang::after { content:""; position:absolute; inset-inline-end:13px; top:50%; width:7px; height:7px; margin-top:-6px; pointer-events:none;
+               border-right:1.8px solid var(--dim); border-bottom:1.8px solid var(--dim); transform:rotate(45deg); }
+.side-foot .lang select { width:100%; }
+.side-foot .lang { width:100%; }
+.row .lang select { background:none; border:0; color:var(--accent); padding-inline-end:26px; text-align-last:end; }
+/* Right-to-left (Arabic): the layout mirrors through logical properties; these are the rest */
+[dir="rtl"] .chev { transform:scaleX(-1); }
+[dir="rtl"] .sw[aria-checked="true"]::after { transform:translateX(-20px); }
+[dir="rtl"] .sw.big[aria-checked="true"]::after { transform:translateX(-30px); }
+@media (min-width: 760px) {
+  [dir="rtl"] .sheet { box-shadow:10px 0 40px rgba(0,0,0,.18); animation-name:side-rtl; }
+}
+@keyframes side-rtl { from { transform:translateX(-100%); } }
+/* Numbers, speeds, sizes and addresses keep their own reading order inside mirrored text */
+/* Speeds and menus pick their own direction; Latin pieces inside a line are <bdi>, so a right-to-left line keeps its order */
+.speed div, select { unicode-bidi:plaintext; }
+.tile .val { unicode-bidi:isolate; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation:none !important; transition:none !important; }
+}
 </style>
 </head>
 <body>
-  <h1>Backpocket</h1>
-  <form id="login">
-    <p>Sign in with the router's admin password.</p>
-    <input id="pw" type="password" autocomplete="current-password" placeholder="Admin password" required>
-    <button id="signin" type="submit">Sign in</button>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-vpn" viewBox="0 0 24 24"><path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.4-7.5 9.5-4.3-1.1-7.5-4.9-7.5-9.5V6z"/><path d="M8.8 12l2.2 2.2 4.2-4.4"/></symbol>
+  <symbol id="i-devices" viewBox="0 0 24 24"><rect x="2.5" y="5" width="14" height="10" rx="1.6"/><path d="M1.5 18.5h11"/><rect x="15.5" y="9" width="6.5" height="11" rx="1.4"/><path d="M18 17.6h1.5"/></symbol>
+  <symbol id="i-system" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 13.5l1.6 1.2-2 3.4-1.9-.7a7.4 7.4 0 0 1-2.2 1.3L14.6 21h-4l-.3-2.3a7.4 7.4 0 0 1-2.2-1.3l-1.9.7-2-3.4 1.6-1.2a7.6 7.6 0 0 1 0-2.6L4.2 9.7l2-3.4 1.9.7a7.4 7.4 0 0 1 2.2-1.3L10.6 3.4h4l.3 2.3a7.4 7.4 0 0 1 2.2 1.3l1.9-.7 2 3.4-1.6 1.2a7.6 7.6 0 0 1 0 2.6z"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/><path d="M9.5 8l-4 4 4 4M5.5 12H15"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/></symbol>
+  <symbol id="i-tort" viewBox="0 0 24 24"><path d="M3.5 15.5c0-4.1 3.1-7 7-7s7 2.9 7 7z"/><path d="M17.5 13.5c.6-1.6 1.7-2.5 3-2.5.9 0 1.5.6 1.5 1.3 0 1.2-1.6 1.9-3.4 1.9M6 15.5l-.8 2.5M15 15.5l.8 2.5M7.5 9.5l1.8 6M13.5 9.5l-1.8 6"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="2.4"/><path d="M10.5 18.5h3"/></symbol>
+  <symbol id="i-tablet" viewBox="0 0 24 24"><rect x="4" y="2.5" width="16" height="19" rx="2.2"/><path d="M11 18.5h2"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.6"/><path d="M2 19h20"/></symbol>
+  <symbol id="i-tv" viewBox="0 0 24 24"><rect x="2.5" y="4.5" width="19" height="12.5" rx="1.8"/><path d="M8 20.5h8"/></symbol>
+  <symbol id="i-watch" viewBox="0 0 24 24"><rect x="6.5" y="6" width="11" height="12" rx="3"/><path d="M9 6l.6-3.5h4.8L15 6M9 18l.6 3.5h4.8L15 18"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v16H6.5A1.5 1.5 0 0 0 5 20.5z"/><path d="M5 20.5A1.5 1.5 0 0 0 6.5 22H19"/></symbol>
+  <symbol id="i-game" viewBox="0 0 24 24"><path d="M7 7.5h10a4.5 4.5 0 0 1 4.4 5.4l-.7 3.4a2.4 2.4 0 0 1-4.1 1.1L14.5 15h-5l-2.1 2.4a2.4 2.4 0 0 1-4.1-1.1l-.7-3.4A4.5 4.5 0 0 1 7 7.5z"/><path d="M8 10.5v3M6.5 12h3M15.5 11h.01M17.5 13h.01"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.6 15.5a5 5 0 0 1 6.8 0"/><path d="M12 19h.01"/></symbol>
+  <symbol id="i-sort" viewBox="0 0 24 24"><path d="M7 4v16M3.5 7.5L7 4l3.5 3.5M17 20V4M13.5 16.5L17 20l3.5-3.5"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 3.5l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M15.5 4.5l4 4L8 20H4v-4z"/><path d="M13.5 6.5l4 4"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v5.5M14 11v5.5"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.6 3.8 9s-1.3 6.4-3.8 9c-2.5-2.6-3.8-5.6-3.8-9S9.5 5.6 12 3z"/></symbol>
+  <symbol id="i-pocket" viewBox="0 0 24 24"><path d="M4.5 4.5h15V11a7.5 7.5 0 0 1-15 0z"/><path d="M8 8.5h8" stroke-dasharray="1.6 1.8"/></symbol>
+</svg>
+
+<div id="signin" class="center" hidden>
+  <form id="login" class="card solo">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><use href="#i-pocket"/></svg></span>Backpocket</div>
+    <p data-t="signin.hint">Sign in with the router's admin password, the one its own web page asks for.</p>
+    <label class="f" for="pw" data-t="signin.label">Admin password</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <div class="msg" id="loginerr" role="alert"></div>
+    <button id="signinbtn" class="btn wide" type="submit" data-t="signin.button">Sign In</button>
+    <div class="langs"><label class="lang"><svg class="i"><use href="#i-globe"/></svg><select class="langsel" data-ta="language" aria-label="Language"></select></label></div>
   </form>
-  <div id="main">
-    <div class="section">VPN</div>
-    <button class="ring" id="toggle" disabled><span class="big" id="big">…</span><span class="small" id="small">loading</span></button>
-    <div class="state" id="state"></div>
-    <div class="hint" id="hint"></div>
-    <div class="card">
-      <div class="row"><span>Profile</span><span id="active">—</span></div>
-      <div class="row"><span>Handshake</span><span id="hs">—</span></div>
-      <div class="row"><span>Received / sent</span><span id="traffic">—</span></div>
-      <div class="row"><span>Home endpoint</span><span id="endpoint">—</span></div>
-      <div class="row"><span>Kill switch</span><span id="kill">—</span></div>
-    </div>
+</div>
 
-    <div class="head"><span>Profiles</span><button class="link" id="edit">Edit</button></div>
-    <div class="card" id="plist"><div class="empty">Loading…</div></div>
-    <button class="secondary" id="addbtn">+ Add profile</button>
-
-    <div class="card" id="addform">
-      <label for="pname">Name</label>
-      <input id="pname" type="text" maxlength="40" placeholder="e.g. Home" autocomplete="off">
-      <div class="seg" id="seg">
-        <button type="button" data-src="config" class="on">Paste</button>
-        <button type="button" data-src="file">.conf file</button>
-        <button type="button" data-src="qr">QR photo</button>
-      </div>
-      <div data-pane="config"><textarea id="ptext" placeholder="[Interface]&#10;PrivateKey = …&#10;Address = …&#10;&#10;[Peer]&#10;…" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea></div>
-      <div data-pane="file" hidden><input class="file" id="pfile" type="file"><div class="note">The file the home router exported for this client.</div></div>
-      <div data-pane="qr" hidden><input class="file" id="pqr" type="file" accept="image/*"><div class="note">Take a photo of the QR code, or pick a screenshot (JPEG or PNG).</div></div>
-      <div class="card" id="preview">
-        <div class="row"><span>Address</span><span id="vaddr"></span></div>
-        <div class="row"><span>Endpoint</span><span id="vend"></span></div>
-        <div class="row"><span>DNS</span><span id="vdns"></span></div>
-        <div class="row"><span>Full tunnel</span><span id="vfull"></span></div>
-      </div>
-      <div class="err" id="adderr"></div>
-      <div class="buttons">
-        <button type="button" class="cancel" id="pcancel">Cancel</button>
-        <button type="button" class="primary" id="pnext">Preview</button>
-      </div>
-    </div>
-
-    <div id="devices" hidden>
-      <div class="section later">Devices</div>
-      <div id="dnote"></div>
-      <div class="card" id="dlist"><div class="empty">Loading…</div></div>
-    </div>
-
-    <div id="system" hidden>
-      <div class="section later">System</div>
-      <div class="card" id="syscard">
-        <div class="row"><span>Version</span><span id="sver">—</span></div>
-        <div class="row"><span>Updates</span><span id="supd">—</span></div>
-        <div class="row" id="slastrow" hidden><span>Last</span><span id="slast"></span></div>
-        <div class="row"><span>Channel</span><span class="seg" id="schan"><button type="button" data-ch="stable">Stable</button><button type="button" data-ch="beta">Beta</button></span></div>
-        <div class="row"><span>Install automatically</span><label class="switch"><input type="checkbox" id="sauto"><span></span></label></div>
-      </div>
-      <button class="secondary" id="scheck">Check for Updates</button>
-      <button class="primary" id="sinstall" hidden></button>
-      <a id="snotes" hidden target="_blank" rel="noopener">What's new</a>
-      <div class="head"><span>Danger zone</span></div>
-      <div class="card danger">
-        <p>Backpocket runs on the router with full system rights. Removing it undoes its changes and deletes its folder: the router works as before.</p>
-        <input id="rmpw" type="password" autocomplete="current-password" placeholder="Admin password">
-        <button type="button" class="danger-btn" id="rmbtn">Remove Backpocket</button>
-      </div>
-    </div>
-
-    <button class="logout" id="logout">Sign out</button>
+<div id="removed" class="center" hidden>
+  <div class="card solo">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><use href="#i-pocket"/></svg></span>Backpocket</div>
+    <h2 style="text-align:center;font-size:20px;margin:14px 0 8px" data-t="removed.title">Backpocket is removed</h2>
+    <p data-t="removed.text">The router works as it did before. Restart it to finish.</p>
+    <p id="hookleft" hidden data-t="removed.hook">One line that started Backpocket stays in the router's start-up file, /etc/rc.local, because Backpocket does not edit that file in its present shape. The line does nothing now.</p>
   </div>
-  <div id="removed"><div class="state">Backpocket is removed</div><p>The router works as it did before. Restart it to finish.</p><p id="hookleft" hidden>One line that started Backpocket stays in the router's start-up file, /etc/rc.local, because Backpocket does not edit that file in its present shape. The line does nothing now.</p></div>
-  <div class="err" id="err"></div>
-<script>
-const $ = id => document.getElementById(id);
-let current = null, busy = false, profiles = [], editing = false, source = "config", previewed = false, gone = false;
+</div>
 
+<div id="app" hidden>
+  <nav class="nav" aria-label="Sections">
+    <div class="brand"><span class="logo"><svg viewBox="0 0 24 24"><use href="#i-pocket"/></svg></span>Backpocket</div>
+    <a href="#vpn" data-sec="vpn"><svg class="i"><use href="#i-vpn"/></svg><span>VPN</span><i class="dot" id="navdot"></i></a>
+    <a href="#devices" data-sec="devices"><svg class="i"><use href="#i-devices"/></svg><span data-t="nav.devices">Devices</span></a>
+    <a href="#system" data-sec="system"><svg class="i"><use href="#i-system"/></svg><span data-t="nav.system">System</span></a>
+    <div class="side-foot">
+      <label class="lang"><svg class="i"><use href="#i-globe"/></svg><select class="langsel" data-ta="language" aria-label="Language"></select></label>
+      <button type="button" class="btn quiet signout"><svg class="i"><use href="#i-out"/></svg><span data-t="signout">Sign Out</span></button>
+    </div>
+  </nav>
+  <main>
+    <div class="topbar" id="topbar"><span id="toptitle"></span></div>
+    <div class="content">
+      <h1 id="title">VPN</h1>
+      <div id="banner" class="note err" role="status"></div>
+
+      <section id="sec-vpn" data-sec="vpn">
+        <div class="group">
+          <div class="card" id="vcard">
+            <div class="hero">
+              <div class="badge"><svg class="i"><use href="#i-vpn"/></svg></div>
+              <div class="k">
+                <div class="title" id="vstate">…</div>
+                <div class="sub" id="vhint"></div>
+              </div>
+              <button type="button" class="sw big" id="toggle" role="switch" aria-checked="false" aria-label="VPN" disabled></button>
+            </div>
+            <div class="note err hero-err" id="verr"></div>
+            <div class="tiles">
+              <div class="tile"><div class="sub" data-t="vpn.handshake">Last handshake</div><div class="val num" id="hs">—</div></div>
+              <div class="tile"><div class="sub" data-t="vpn.endpoint">Endpoint</div><div class="val" id="endpoint">—</div></div>
+              <div class="tile"><div class="sub" data-t="vpn.rx">Received</div><div class="val num" id="rx">—</div></div>
+              <div class="tile"><div class="sub" data-t="vpn.tx">Sent</div><div class="val num" id="tx">—</div></div>
+            </div>
+            <div class="kill" id="kill"><svg class="i"><use href="#i-lock"/></svg><div><div id="killv" style="font-weight:500">Kill switch: —</div><div class="sub" id="killhint"></div></div></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="gh"><span data-t="vpn.profiles">Profiles</span><button type="button" class="link" id="edit" data-t="edit">Edit</button></div>
+          <div class="card">
+            <div id="plist"><div class="empty" data-t="loading">Loading…</div></div>
+            <button type="button" class="row action" id="addbtn"><svg class="i"><use href="#i-plus"/></svg><span data-t="vpn.add">Add Profile</span></button>
+          </div>
+          <div class="foot" data-t="vpn.foot">Tap a profile to use it. Its keys stay on the router and are never shown.</div>
+        </div>
+      </section>
+
+      <section id="sec-devices" data-sec="devices" hidden>
+        <div class="toolbar">
+          <div class="sub num" id="dcount"></div>
+          <div class="seg" id="sortseg" role="group" data-ta="dev.sort" aria-label="Sort By">
+            <button type="button" data-sort="name" data-t="dev.sort.name">Name</button>
+            <button type="button" data-sort="usage" data-t="dev.sort.usage">Usage</button>
+          </div>
+        </div>
+        <div class="note" id="dnote"></div>
+        <div id="dlist"><div class="card"><div class="empty" data-t="loading">Loading…</div></div></div>
+        <div class="foot" data-t="dev.foot">Wi-Fi devices only. Speeds refresh every 2 seconds while this page is open.</div>
+      </section>
+
+      <section id="sec-system" data-sec="system" hidden>
+        <div class="group">
+          <div class="card">
+            <div class="row"><span class="k">Backpocket</span><span class="v num" id="sver">—</span></div>
+            <div class="row"><span class="k" data-t="sys.updates">Updates</span><span class="v" id="supd">—</span></div>
+            <div class="row" id="slastrow" hidden><span class="k" data-t="sys.last">Last update</span><span class="v" id="slast"></span></div>
+            <div id="upd" hidden></div>
+            <button type="button" class="row action" id="scheck" data-t="sys.check">Check for Updates</button>
+          </div>
+        </div>
+        <div class="group">
+          <div class="gh"><span data-t="sys.settings">Update settings</span></div>
+          <div class="card">
+            <div class="row"><span class="k" data-t="sys.channel">Channel</span>
+              <span class="seg" id="schan" role="group"><button type="button" data-ch="stable" data-t="sys.stable">Stable</button><button type="button" data-ch="beta" data-t="sys.beta">Beta</button></span></div>
+            <div class="row"><span class="k"><span data-t="sys.auto">Install automatically</span><span class="sub" style="display:block" data-t="sys.autohint">Off: Backpocket asks first, as the router is often on paid data.</span></span>
+              <button type="button" class="sw" id="sauto" role="switch" aria-checked="false"></button></div>
+          </div>
+        </div>
+        <div class="group">
+          <div class="gh"><span data-t="sys.about">About</span></div>
+          <div class="card">
+            <div class="row"><span class="k" data-t="sys.model">Model</span><span class="v" id="smodel">—</span></div>
+            <div class="row"><span class="k" data-t="sys.firmware">Firmware</span><span class="v" id="sfw">—</span></div>
+            <div class="row"><span class="k" data-t="sys.ruptime">Router uptime</span><span class="v num" id="srup">—</span></div>
+            <div class="row"><span class="k" data-t="sys.buptime">Backpocket uptime</span><span class="v num" id="sbup">—</span></div>
+            <div class="row"><span class="k" data-t="sys.hook">Autostart</span><span class="v" id="shook">—</span></div>
+            <a class="row action" id="ssrc" target="_blank" rel="noopener"><span class="k" data-t="sys.source">Source code on GitHub</span><svg class="i chev"><use href="#i-chev"/></svg></a>
+          </div>
+        </div>
+        <div class="group phone-only">
+          <div class="gh"><span data-t="sys.page">This page</span></div>
+          <div class="card">
+            <div class="row"><span class="k" data-t="language">Language</span><label class="lang"><select class="langsel" data-ta="language" aria-label="Language"></select></label></div>
+            <button type="button" class="row action signout" data-t="signout">Sign Out</button>
+          </div>
+        </div>
+        <div class="group">
+          <div class="gh"><span data-t="sys.danger">Danger zone</span></div>
+          <div class="card danger-card">
+            <p data-t="sys.rmtext">Backpocket runs on the router with full system rights. Removing it undoes its changes and deletes its folder: the router works as before.</p>
+            <label class="f" for="rmpw" data-t="signin.label">Admin password</label>
+            <input id="rmpw" type="password" autocomplete="current-password">
+            <div class="msg" id="rmerr" role="alert"></div>
+            <button type="button" class="btn danger wide" id="rmbtn" data-t="sys.remove">Remove Backpocket</button>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<dialog id="addsheet" class="sheet" aria-labelledby="addtitle">
+  <div class="in">
+    <div class="grab"></div>
+    <div class="hd"><span class="k" id="addtitle" data-t="add.title">Add Profile</span><button type="button" class="x" data-close data-ta="close" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="bd">
+      <label class="f" for="pname" data-t="add.name">Name</label>
+      <input id="pname" type="text" maxlength="40" autocomplete="off">
+      <div class="seg full" id="seg" role="group" style="margin:16px 0 12px">
+        <button type="button" data-src="config" data-t="add.paste">Paste</button>
+        <button type="button" data-src="file" data-t="add.file">.conf file</button>
+        <button type="button" data-src="qr" data-t="add.qr">QR photo</button>
+      </div>
+      <div data-pane="config"><textarea id="ptext" placeholder="[Interface]&#10;PrivateKey = …&#10;Address = …&#10;&#10;[Peer]&#10;…" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="WireGuard"></textarea></div>
+      <div data-pane="file" hidden><input id="pfile" type="file"><div class="foot" style="margin-inline-start:2px" data-t="add.filehint">The file the home router exported for this client.</div></div>
+      <div data-pane="qr" hidden><input id="pqr" type="file" accept="image/*"><div class="foot" style="margin-inline-start:2px" data-t="add.qrhint">Take a photo of the QR code, or pick a screenshot (JPEG or PNG).</div></div>
+      <div class="card" id="preview" hidden style="margin-top:16px">
+        <div class="row"><span class="k" data-t="add.address">Address</span><span class="v num" id="vaddr"></span></div>
+        <div class="row"><span class="k" data-t="vpn.endpoint">Endpoint</span><span class="v" id="vend"></span></div>
+        <div class="row"><span class="k">DNS</span><span class="v" id="vdns"></span></div>
+        <div class="row"><span class="k" data-t="add.full">Full tunnel</span><span class="v" id="vfull"></span></div>
+      </div>
+      <div class="msg" id="adderr" role="alert"></div>
+      <div style="display:flex;gap:10px;margin-top:16px">
+        <button type="button" class="btn quiet" style="flex:1" data-close data-t="cancel">Cancel</button>
+        <button type="button" class="btn" style="flex:1" id="pnext" data-t="add.preview">Preview</button>
+      </div>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="devsheet" class="sheet" aria-labelledby="devtitle">
+  <div class="in">
+    <div class="grab"></div>
+    <div class="hd"><span class="dicon" id="devicon"></span><span class="k"><span class="ell" style="display:block" id="devtitle"></span><span class="sub" id="devsub"></span></span><button type="button" class="x" data-close data-ta="close" aria-label="Close"><svg class="i"><use href="#i-x"/></svg></button></div>
+    <div class="bd" id="devbody"></div>
+  </div>
+</dialog>
+
+<dialog id="alert" class="alert" aria-labelledby="atitle">
+  <form method="dialog" class="in" id="aform"><h2 id="atitle"></h2><p id="atext"></p><input id="ainput" type="text" maxlength="40" autocomplete="off" hidden></form>
+  <div class="ab"><button type="button" id="ano"></button><button type="button" id="ayes"></button></div>
+</dialog>
+
+<div id="toast" role="status" hidden></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const SOURCE_URL = "https://github.com/devXpro/backpocket";
+const SETUP_URL = "https://pocket-router.devxpro.net/backpocket/";
+
+// Strings live in /i18n/<lang>.json (web/i18n in the source), one file per language; English fills any gap.
+const LANGS = {
+  "en": "English", "ru": "Русский", "uk": "Українська", "de": "Deutsch", "pl": "Polski", "es": "Español",
+  "fr": "Français", "it": "Italiano", "pt-BR": "Português (Brasil)", "nl": "Nederlands", "tr": "Türkçe",
+  "ar": "العربية", "zh-Hans": "简体中文", "zh-Hant": "繁體中文",
+};
+const RTL = ["ar"];
+function matchLang(tag) {
+  const t0 = String(tag).toLowerCase(), base = t0.split("-")[0];
+  if (base === "zh") return /-(hant|tw|hk|mo)\b/.test(t0) ? "zh-Hant" : "zh-Hans";
+  if (base === "pt") return "pt-BR";
+  return Object.keys(LANGS).find(l => l.toLowerCase() === base) || "";
+}
+function pickLang() {
+  let l = "";
+  try { l = localStorage.getItem("bp.lang") || ""; } catch (e) {}
+  if (LANGS[l]) return l;
+  for (const n of navigator.languages || [navigator.language || "en"]) {
+    const m = matchLang(n);
+    if (m) return m;
+  }
+  return "en";
+}
+let lang = pickLang(), strings = {}, english = {}, plural = new Intl.PluralRules(lang);
+async function loadLang(l) {
+  const get = async code => {
+    const r = await fetch("/i18n/" + code + ".json");
+    if (!r.ok) throw new Error("i18n " + r.status);
+    return r.json();
+  };
+  if (!english["ok"]) english = await get("en").catch(() => ({}));
+  strings = l === "en" ? english : await get(l).catch(() => ({}));
+  lang = l;
+  plural = new Intl.PluralRules(lang);
+}
+// t("key", {name: value}): a string with {name} placeholders, or plural forms picked by {count}.
+function t(key, vars) {
+  let s = strings[key] !== undefined ? strings[key] : english[key] !== undefined ? english[key] : key;
+  if (typeof s === "object") s = s[plural.select(vars && vars.count || 0)] || s.other || "";
+  return s.replace(/\{(\w+)\}/g, (m, k) => vars && vars[k] !== undefined ? vars[k] : m);
+}
+const has = key => strings[key] !== undefined || english[key] !== undefined;
+
+// Numbers, sizes, speeds and times through Intl in the page's language.
+const nf = (n, digits) => new Intl.NumberFormat(lang, { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n);
+const unit = (n, u, digits) => new Intl.NumberFormat(lang, { style: "unit", unit: u, unitDisplay: "short", maximumFractionDigits: digits, minimumFractionDigits: digits }).format(n);
 function bytes(n) {
-  if (!n) return "0";
-  const u = ["B","KB","MB","GB"]; let i = 0;
+  const u = ["byte", "kilobyte", "megabyte", "gigabyte", "terabyte"];
+  n = n || 0; let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return n.toFixed(i ? 1 : 0) + " " + u[i];
+  return unit(n, u[i], i && n < 100 ? 1 : 0);
+}
+// A speed never breaks between its number and its unit.
+const nb = s => s.replace(/ /g, "\u00a0");
+function rate(bytesPerSecond) {
+  const b = bytesPerSecond * 8;
+  if (b < 1e6) return nb(t("rate.kbit", { value: nf(Math.round(b / 1000), 0) }));
+  if (b < 1e9) return nb(t("rate.mbit", { value: nf(b / 1e6, b < 1e7 ? 1 : 0) }));
+  return nb(t("rate.gbit", { value: nf(b / 1e9, 1) }));
+}
+function kbps(k) {
+  if (!k) return t("dev.nolimit");
+  if (k < 1000) return nb(t("rate.kbit", { value: nf(k, 0) }));
+  return nb(t("rate.mbit", { value: nf(k / 1000, k % 1000 ? 1 : 0) }));
+}
+function span(s) {
+  const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  if (d) return unit(d, "day", 0) + " " + unit(h, "hour", 0);
+  if (h) return unit(h, "hour", 0) + " " + unit(m, "minute", 0);
+  return s < 60 ? unit(s, "second", 0) : unit(m, "minute", 0);
 }
 function age(s) {
-  if (s == null) return "never";
-  if (s < 60) return s + " s ago";
-  if (s < 3600) return Math.floor(s / 60) + " min ago";
-  return Math.floor(s / 3600) + " h ago";
+  if (s == null) return t("never");
+  const rt = new Intl.RelativeTimeFormat(lang, { numeric: "always", style: "short" });
+  return s < 60 ? rt.format(-s, "second") : s < 3600 ? rt.format(-Math.floor(s / 60), "minute") : rt.format(-Math.floor(s / 3600), "hour");
 }
+const clock = s => nf(Math.floor(s / 60), 0) + ":" + new Intl.NumberFormat(lang, { minimumIntegerDigits: 2 }).format(s % 60);
+const day = iso => iso ? nb(new Date(iso).toLocaleDateString(lang, { day: "numeric", month: "short" })) : "";
+const stamp = iso => new Date(iso).toLocaleString(lang, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
 const host = endpoint => (endpoint || "").replace(/:\d+$/, "");
 
+// Small DOM helpers.
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function icon(name, cls) {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("class", "i" + (cls ? " " + cls : ""));
+  s.setAttribute("aria-hidden", "true");
+  const u = document.createElementNS("http://www.w3.org/2000/svg", "use");
+  u.setAttribute("href", "#i-" + name);
+  s.append(u);
+  return s;
+}
+function button(text, cls, fn) {
+  const b = el("button", cls, text);
+  b.type = "button";
+  b.addEventListener("click", ev => { ev.stopPropagation(); fn(); });
+  return b;
+}
+// An icon button whose words are its spoken label and tooltip.
+function iconButton(name, label, cls, fn) {
+  const b = button("", cls, fn);
+  b.append(icon(name));
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  return b;
+}
+function row(label, value) {
+  const r = el("div", "row");
+  r.append(el("span", "k", label), value instanceof Node ? value : el("span", "v num", value));
+  return r;
+}
+function group(title, body, foot) {
+  const g = el("div", "group");
+  if (title) { const h = el("div", "gh"); h.append(el("span", "", title)); g.append(h); }
+  const c = el("div", "card");
+  c.append(...body);
+  g.append(c);
+  if (foot) g.append(el("div", "foot", foot));
+  return g;
+}
+
+// A short message at the bottom; errors that belong to a place show there instead.
+let toastTimer = null;
+function toast(text) {
+  $("toast").textContent = text;
+  $("toast").hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 5000);
+}
+function banner(text) { $("banner").textContent = text || ""; }
+
+// A centred question, iOS style: resolves to true (or the typed text) or null.
+let answer = null;
+function ask({ title, text = "", ok = t("ok"), danger = false, input = null }) {
+  const d = $("alert");
+  $("atitle").textContent = title;
+  $("atext").textContent = text;
+  $("atext").hidden = !text;
+  $("ainput").hidden = input === null;
+  $("ainput").value = input || "";
+  $("ano").textContent = t("cancel");
+  $("ayes").textContent = ok;
+  $("ayes").className = danger ? "danger" : "";
+  d.showModal();
+  if (input !== null) { $("ainput").focus(); $("ainput").select(); } else $("ayes").focus();
+  return new Promise(resolve => { answer = resolve; });
+}
+function answerWith(v) {
+  const r = answer; answer = null;
+  $("alert").close();
+  if (r) r(v);
+}
+$("ano").addEventListener("click", () => answerWith(null));
+$("ayes").addEventListener("click", () => answerWith($("ainput").hidden ? true : $("ainput").value));
+$("aform").addEventListener("submit", ev => { ev.preventDefault(); answerWith($("ainput").hidden ? true : $("ainput").value); });
+$("alert").addEventListener("close", () => { if (answer) answerWith(null); });
+
+// Sheets: <dialog> panels (bottom sheet on a phone, side panel on wider screens).
+for (const d of document.querySelectorAll("dialog.sheet")) {
+  d.addEventListener("click", ev => { if (ev.target === d) d.close(); }); // the backdrop
+  for (const b of d.querySelectorAll("[data-close]")) b.addEventListener("click", () => d.close());
+}
+
 // Friendly words for the API's error codes; the server's text is the fallback.
-const messages = {
-  invalid_config: "This is not a WireGuard client configuration.",
-  too_many_peers: "The configuration has more than one [Peer]; Backpocket needs exactly one.",
-  missing_field: "The configuration lacks a required part (PrivateKey, IPv4 Address, PublicKey or Endpoint).",
-  name_required: "Give the profile a name.",
-  name_too_long: "The name is longer than 40 characters.",
-  name_taken: "Another profile already has this name.",
-  not_found: "That profile no longer exists.",
-  active_profile: "This profile is in use. Turn the tunnel off or switch to another profile first.",
-  limit_reached: "20 profiles at most. Delete one first.",
-  too_large: "Too large: a configuration may have 16 KB, a photo 10 MB.",
-  qr_not_found: "No readable QR code in the photo. Try again closer, without glare.",
-  qr_not_wireguard: "The QR code does not hold a WireGuard configuration.",
-  unsupported_image: "Only JPEG and PNG photos can be read.",
-  no_profile: "Choose a profile first.",
-};
 async function failure(r) {
   let v = {};
   try { v = await r.json(); } catch (e) {}
   if (v.code === "limit_out_of_range" && v.min_kbps) {
-    return "This speed limit is too low for this device: at least " + kbps(v.min_kbps) + ".";
+    return t(v.min_kbps >= 500 ? "err.limit_own" : "err.limit_min", { limit: kbps(v.min_kbps) });
   }
-  return messages[v.code] || v.error || ("Request failed (" + r.status + ")");
-}
-
-function render(v) {
-  current = v;
-  const t = v.tunnel || {};
-  const look = {
-    connected:  ["ON",  "tap to turn off", "var(--on)",   "Through home",            "Every device on this Wi-Fi uses the home IP."],
-    connecting: ["ON",  "tap to turn off", "var(--wait)", "No link to home yet",     "Internet is blocked until the tunnel is up (kill switch)."],
-    off:        ["OFF", "tap to turn on",  "var(--off)",  "Direct (cellular)",       "Devices on this Wi-Fi use the operator's IP."],
-  }[v.state] || ["?", "", "var(--err)", v.state, ""];
-  $("big").textContent = look[0];
-  $("small").textContent = look[1];
-  $("toggle").style.setProperty("--c", look[2]);
-  $("state").textContent = look[3];
-  $("hint").textContent = look[4];
-  $("active").textContent = v.active_profile ? v.active_profile.name : "none";
-  $("hs").textContent = t.last_handshake ? age(t.handshake_age_s) : (v.enabled ? "waiting" : "—");
-  $("traffic").textContent = t.link ? bytes(t.rx_bytes) + " / " + bytes(t.tx_bytes) : "—";
-  $("endpoint").textContent = v.profile ? host(v.profile.endpoint) : "no profile";
-  $("kill").textContent = t.kill_switch && t.kill_switch_ipv6 ? "armed" : t.kill_switch ? "IPv4 only" : "off";
-  $("err").textContent = v.last_error || "";
-  $("toggle").disabled = busy;
-  const activeId = v.active_profile ? v.active_profile.id : "";
-  const listed = profiles.find(p => p.active);
-  if ((listed ? listed.id : "") !== activeId) loadProfiles();
-}
-
-function show(view) {
-  if (gone) return; // Backpocket was removed: nothing comes back
-  $("login").style.display = view === "login" ? "block" : "none";
-  $("main").style.display = view === "main" ? "flex" : "none";
+  return (v.code && has("err." + v.code) ? t("err." + v.code) : "") || v.error || t("err.status", { status: r.status });
 }
 
 const send = (method, url, body) => fetch(url, {
@@ -269,127 +669,190 @@ const send = (method, url, body) => fetch(url, {
 });
 const post = (url, body) => send("POST", url, body || {});
 
+// Views and sections. The section lives in the URL hash: #vpn, #devices, #system.
+const SECTIONS = ["vpn", "devices", "system"];
+let view = "", section = "", gone = false;
+function show(v) {
+  if (gone) return; // Backpocket was removed: nothing comes back
+  if (v === view) return;
+  view = v;
+  $("signin").hidden = v !== "signin";
+  $("app").hidden = v !== "app";
+  if (v === "signin") { stopAll(); setTimeout(() => $("pw").focus(), 0); }
+  if (v === "app") route();
+}
+function currentSection() {
+  const h = location.hash.replace("#", "");
+  return SECTIONS.includes(h) ? h : "vpn";
+}
+function route() {
+  const s = currentSection();
+  if (location.hash !== "#" + s) history.replaceState(null, "", "#" + s);
+  if (view !== "app") return;
+  const changed = s !== section;
+  section = s;
+  for (const a of document.querySelectorAll(".nav a")) {
+    if (a.dataset.sec === s) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  }
+  for (const x of document.querySelectorAll("main section")) x.hidden = x.dataset.sec !== s;
+  $("title").textContent = $("toptitle").textContent = t("nav." + s);
+  document.title = t("nav." + s) + " · Backpocket";
+  if (changed) { window.scrollTo(0, 0); banner(""); }
+  stopAll();
+  poll();
+}
+window.addEventListener("hashchange", route);
+
+// Poll only what's on screen, and nothing while the tab is hidden.
+let timer = null;
+function stopAll() { clearTimeout(timer); timer = null; }
+function later(fn, ms) { clearTimeout(timer); timer = setTimeout(fn, ms); }
+function poll() {
+  if (document.hidden || view !== "app" || gone) return;
+  if (section === "vpn") { refresh(); loadProfiles(); }
+  if (section === "devices") loadDevices();
+  if (section === "system") loadSystem();
+}
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopAll(); else poll(); });
+
+// The large title hands over to the bar title once it scrolls away (phones).
+if ("IntersectionObserver" in window) {
+  new IntersectionObserver(([e]) => $("topbar").classList.toggle("stuck", !e.isIntersecting), { rootMargin: "-56px 0px 0px 0px" }).observe($("title"));
+}
+
+// ---- VPN ----
+let current = null, busy = false, profiles = [], editing = false, source = "config", previewed = false;
+
+function render(v) {
+  current = v;
+  const t0 = v.tunnel || {};
+  const st = { connected: "ok", connecting: "wait" }[v.state] || "off";
+  $("vcard").className = "card st-" + st;
+  $("navdot").className = "dot " + st;
+  $("vstate").textContent = t("vpn." + (v.state === "connected" || v.state === "connecting" ? v.state : "off"));
+  $("vhint").textContent = t("vpn.hint." + (v.state === "connected" || v.state === "connecting" ? v.state : "off"), { profile: v.active_profile ? v.active_profile.name : "" });
+  $("toggle").setAttribute("aria-checked", String(!!v.enabled));
+  $("toggle").disabled = busy;
+  $("hs").textContent = t0.last_handshake ? age(t0.handshake_age_s) : (v.enabled ? t("vpn.waiting") : "—");
+  $("endpoint").textContent = v.profile ? host(v.profile.endpoint).replace(/\./g, ".\u200b") : t("vpn.noprofile"); // wraps after a dot only
+  $("rx").textContent = t0.link ? bytes(t0.rx_bytes) : "—";
+  $("tx").textContent = t0.link ? bytes(t0.tx_bytes) : "—";
+  const kill = t0.kill_switch && t0.kill_switch_ipv6 ? "on" : t0.kill_switch ? "v4" : "off";
+  $("kill").className = "kill" + (kill === "off" ? "" : " on");
+  $("killv").textContent = t("vpn.kill.state", { state: t("vpn.kill." + kill) });
+  $("killhint").textContent = t("vpn.kill.hint." + kill);
+  $("verr").textContent = v.last_error || "";
+  const activeId = v.active_profile ? v.active_profile.id : "";
+  const listed = profiles.find(p => p.active);
+  if ((listed ? listed.id : "") !== activeId) loadProfiles();
+}
+
 async function refresh() {
-  if (busy || gone) return;
+  if (busy || gone || document.hidden) return;
   try {
     const r = await fetch("/api/v1/status", { cache: "no-store" });
-    if (r.status === 401) { show("login"); return; }
-    show("main");
-    render(await r.json());
+    if (r.status === 401) { show("signin"); return; }
+    show("app");
+    banner("");
+    if (section === "vpn") render(await r.json());
   } catch (e) { // not while an update restarts Backpocket: the System section says so
-    if (!gone && !(sys && busyStates.includes((sys.update || {}).state))) $("err").textContent = "Router not reachable";
+    if (!gone && !(sys && busyStates.includes((sys.update || {}).state))) banner(t("unreachable"));
   }
+  if (section === "vpn" && view === "app") later(refresh, 3000);
 }
 
 async function loadProfiles() {
   try {
     const r = await fetch("/api/v1/profiles", { cache: "no-store" });
-    if (r.status === 401) { show("login"); return; }
-    if (!r.ok) { $("err").textContent = await failure(r); return; }
+    if (r.status === 401) { show("signin"); return; }
+    if (!r.ok) { toast(await failure(r)); return; }
     profiles = (await r.json()).profiles || [];
     renderProfiles();
-  } catch (e) { $("err").textContent = "Router not reachable"; }
+  } catch (e) { banner(t("unreachable")); }
 }
 
 function renderProfiles() {
   const box = $("plist");
   box.replaceChildren();
-  if (!profiles.length) {
-    const e = document.createElement("div");
-    e.className = "empty";
-    e.textContent = "No profiles yet. Add the one your home router exported.";
-    box.append(e);
-  }
+  if (!profiles.length) box.append(el("div", "empty", t("vpn.empty")));
   for (const p of profiles) {
-    const row = document.createElement("div");
-    row.className = "prof" + (p.active ? " active" : "");
-    const txt = document.createElement("div");
-    txt.className = "txt";
-    const name = document.createElement("div");
-    name.className = "name";
-    name.textContent = p.name;
-    const sub = document.createElement("div");
-    sub.className = "sub";
-    sub.textContent = p.summary ? host(p.summary.endpoint) + " · " + p.summary.address : "unreadable";
-    txt.append(name, sub);
-    row.append(txt);
+    const r = el(editing ? "div" : "button", "row prof" + (p.active ? " active" : ""));
+    if (!editing) { r.type = "button"; r.setAttribute("aria-pressed", String(!!p.active)); }
+    const mark = el("span", "mark");
+    if (p.active) mark.append(icon("check"));
+    const txt = el("span", "k");
+    txt.append(el("div", "name ell", p.name),
+      el("div", "sub ell num", p.summary ? host(p.summary.endpoint) + " · " + p.summary.address : t("vpn.unreadable")));
+    r.append(mark, txt);
     if (editing) {
-      row.append(button("Rename", "act", () => renameProfile(p)), button("Delete", "act del", () => deleteProfile(p)));
+      r.append(iconButton("pencil", t("vpn.rename"), "mini", () => renameProfile(p)), iconButton("trash", t("vpn.delete"), "mini danger", () => deleteProfile(p)));
     } else {
-      const mark = document.createElement("span");
-      mark.className = "mark";
-      mark.textContent = p.active ? "✓" : "";
-      row.append(mark);
-      row.addEventListener("click", () => useProfile(p));
+      r.addEventListener("click", () => useProfile(p));
     }
-    box.append(row);
+    box.append(r);
   }
-  $("edit").textContent = editing ? "Done" : "Edit";
+  $("edit").textContent = t(editing ? "done" : "edit");
   $("edit").style.visibility = profiles.length ? "visible" : "hidden";
 }
 
-function button(text, cls, fn) {
-  const b = document.createElement("button");
-  b.type = "button"; b.className = cls; b.textContent = text;
-  b.addEventListener("click", ev => { ev.stopPropagation(); fn(); });
-  return b;
-}
-
 async function setTunnel(body) {
-  busy = true; $("toggle").disabled = true; $("small").textContent = "working…";
+  busy = true; $("toggle").disabled = true;
   try {
     const r = await post("/api/v1/tunnel", body);
     busy = false;
-    if (r.status === 401) { show("login"); return; }
+    if (r.status === 401) { show("signin"); return; }
     if (r.ok || r.status === 502) render(await r.json()); // 502: saved, still trying (see the error)
-    else { $("err").textContent = await failure(r); refresh(); }
-  } catch (e) { busy = false; $("err").textContent = "Request failed"; refresh(); }
+    else { toast(await failure(r)); refresh(); }
+  } catch (e) { busy = false; toast(t("failed")); refresh(); }
   loadProfiles();
 }
 
-function useProfile(p) {
+async function useProfile(p) {
   if (!current || busy || p.active) return;
-  if (current.enabled && !confirm("Switch to “" + p.name + "”? Devices reconnect through it; until it is up, internet stays blocked.")) return;
+  if (current.enabled && !await ask({ title: t("vpn.switch.title", { profile: p.name }), text: t("vpn.switch.message"), ok: t("vpn.switch.ok") })) return;
   setTunnel({ enabled: current.enabled, profile: p.id });
 }
 
 async function renameProfile(p) {
-  const name = prompt("New name for “" + p.name + "”", p.name);
+  const name = await ask({ title: t("vpn.rename.title", { profile: p.name }), input: p.name, ok: t("vpn.rename.ok") });
   if (name === null || name.trim() === p.name) return;
   const r = await send("PATCH", "/api/v1/profiles/" + encodeURIComponent(p.id), { name });
-  if (!r.ok) alert(await failure(r));
+  if (!r.ok) toast(await failure(r));
   loadProfiles(); refresh();
 }
 
 async function deleteProfile(p) {
-  if (!confirm("Delete “" + p.name + "”? Its keys are removed from the router.")) return;
+  if (!await ask({ title: t("vpn.delete.title", { profile: p.name }), text: t("vpn.delete.message"), ok: t("vpn.delete"), danger: true })) return;
   const r = await send("DELETE", "/api/v1/profiles/" + encodeURIComponent(p.id));
-  if (!r.ok) alert(await failure(r));
+  if (!r.ok) toast(await failure(r));
   loadProfiles(); refresh();
 }
 
 $("edit").addEventListener("click", () => { editing = !editing; renderProfiles(); });
+$("toggle").addEventListener("click", () => {
+  if (!current || busy) return;
+  if (!current.enabled && !current.active_profile) { toast(profiles.length ? t("err.no_profile") : t("vpn.first")); return; }
+  setTunnel({ enabled: !current.enabled });
+});
 
 // Add profile: a name and one source, a preview (dry run), then Save.
 function resetPreview() {
   previewed = false;
-  $("preview").style.display = "none";
-  $("pnext").textContent = "Preview";
+  $("preview").hidden = true;
+  $("pnext").textContent = t("add.preview");
   $("adderr").textContent = "";
 }
-function openForm(open) {
-  $("addform").style.display = open ? "block" : "none";
-  $("addbtn").style.display = open ? "none" : "block";
-  if (open) {
-    $("pname").value = profiles.length ? "" : "Home";
-    $("ptext").value = ""; $("pfile").value = ""; $("pqr").value = "";
-    resetPreview();
-  }
+function openForm() {
+  $("pname").value = profiles.length ? "" : t("add.home");
+  $("ptext").value = ""; $("pfile").value = ""; $("pqr").value = "";
+  pickSource("config");
+  $("addsheet").showModal();
+  $("pname").focus();
 }
 function pickSource(src) {
   source = src;
-  for (const b of $("seg").querySelectorAll("button")) b.classList.toggle("on", b.dataset.src === src);
-  for (const pane of $("addform").querySelectorAll("[data-pane]")) pane.hidden = pane.dataset.pane !== src;
+  for (const b of $("seg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.src === src));
+  for (const pane of $("addsheet").querySelectorAll("[data-pane]")) pane.hidden = pane.dataset.pane !== src;
   resetPreview();
 }
 function formData() {
@@ -404,24 +867,23 @@ function formData() {
   return fd;
 }
 
-$("addbtn").addEventListener("click", () => openForm(true));
-$("pcancel").addEventListener("click", () => openForm(false));
+$("addbtn").addEventListener("click", openForm);
 for (const b of $("seg").querySelectorAll("button")) b.addEventListener("click", () => pickSource(b.dataset.src));
 for (const id of ["pname", "ptext", "pfile", "pqr"]) $(id).addEventListener(id === "pfile" || id === "pqr" ? "change" : "input", resetPreview);
 
 $("pnext").addEventListener("click", async () => {
   const fd = formData();
-  if (!fd) { $("adderr").textContent = source === "qr" ? "Choose a photo of the QR code." : "Choose the .conf file."; return; }
+  if (!fd) { $("adderr").textContent = t(source === "qr" ? "add.pickqr" : "add.pickfile"); return; }
   const save = previewed;
   $("pnext").disabled = true; $("adderr").textContent = "";
-  $("pnext").textContent = save ? "Saving…" : (source === "qr" ? "Reading the photo…" : "Checking…");
+  $("pnext").textContent = t(save ? "add.saving" : (source === "qr" ? "add.reading" : "add.checking"));
   try {
     const r = await fetch("/api/v1/profiles" + (save ? "" : "?dry_run=1"), { method: "POST", headers: { "X-Backpocket": "1" }, body: fd });
-    if (r.status === 401) { show("login"); return; }
-    if (!r.ok) { $("adderr").textContent = await failure(r); $("pnext").textContent = save ? "Save" : "Preview"; return; }
+    if (r.status === 401) { $("addsheet").close(); show("signin"); return; }
+    if (!r.ok) { $("adderr").textContent = await failure(r); $("pnext").textContent = t(save ? "add.save" : "add.preview"); return; }
     const p = await r.json();
     if (save) {
-      openForm(false);
+      $("addsheet").close();
       // With the tunnel off and nothing chosen yet, the new profile becomes the choice (no change on the router).
       if (current && !current.enabled && !current.active_profile) await setTunnel({ enabled: false, profile: p.id });
       await loadProfiles(); refresh(); return;
@@ -429,104 +891,123 @@ $("pnext").addEventListener("click", async () => {
     const s = p.summary || {};
     $("vaddr").textContent = s.address || "—";
     $("vend").textContent = s.endpoint || "—";
-    $("vdns").textContent = s.dns || "none: DNS would go through the operator";
-    $("vdns").className = s.dns ? "" : "warn";
-    $("vfull").textContent = s.full_tunnel ? "yes" : "no (Backpocket sends everything through it anyway)";
-    $("preview").style.display = "block";
+    $("vdns").textContent = s.dns || t("add.nodns");
+    $("vdns").style.color = s.dns ? "" : "var(--wait)";
+    $("vfull").textContent = t(s.full_tunnel ? "add.yes" : "add.no");
+    $("preview").hidden = false;
     previewed = true;
-    $("pnext").textContent = "Save";
+    $("pnext").textContent = t("add.save");
   } catch (e) {
-    $("adderr").textContent = "Request failed";
-    $("pnext").textContent = save ? "Save" : "Preview";
+    $("adderr").textContent = t("failed");
+    $("pnext").textContent = t(save ? "add.save" : "add.preview");
   } finally {
     $("pnext").disabled = false;
   }
 });
 
-// Devices: traffic per device, live speed and speed limits (GET /api/v1/clients).
+// ---- Devices: traffic per device, live speed and speed limits (GET /api/v1/clients) ----
 const steps = [0, 100, 256, 500, 1000, 2000, 5000, 10000, 20000, 50000]; // kbit/s; 0 = No Limit
-let devices = null, devTimer = null, devBusy = false;
-const opened = new Set();
-function rate(bytesPerSecond) {
-  const b = bytesPerSecond * 8;
-  if (b < 1000) return "0 kbit/s";
-  if (b < 1e6) return Math.round(b / 1000) + " kbit/s";
-  if (b < 1e9) return (b / 1e6).toFixed(b < 1e7 ? 1 : 0) + " Mbit/s";
-  return (b / 1e9).toFixed(1) + " Gbit/s";
-}
-function kbps(k) {
-  if (!k) return "No Limit";
-  if (k < 1000) return k + " kbit/s";
-  return (k % 1000 ? (k / 1000).toFixed(1) : k / 1000) + " Mbit/s";
-}
-function amount(a) { return "↓ " + bytes(a.down) + "  ↑ " + bytes(a.up); }
-const bands = { "2.4g": "2.4 GHz", "5g": "5 GHz", "6g": "6 GHz" };
-const paused = {
-  stock_limit: "Speed limits are paused: the router's own speed limit is on.",
-  power_saving: "Speed limits are paused: Power Saving is on.",
-  apply_failed: "Speed limits are off: the internet stopped after applying them. Change a limit to try again.",
-};
-Object.assign(messages, {
-  own_device: "This device can't be limited from here.",
-  limit_out_of_range: "This speed limit is out of range.",
-});
+let devices = null, devBusy = false, openMac = "";
+let sortBy = "usage";
+try { sortBy = localStorage.getItem("bp.sort") === "name" ? "name" : "usage"; } catch (e) {}
+// The API marks the requester's own device with "self"; older builds tell it only through its 500 kbit/s floor, remembered once seen.
+let ownMac = "";
+try { ownMac = sessionStorage.getItem("bp.own") || ""; } catch (e) {}
+const isSelf = c => !!c.self || c.mac === ownMac;
 
 async function loadDevices() {
-  if (document.visibilityState !== "visible" || $("main").style.display !== "flex") return;
+  if (document.hidden || view !== "app" || section !== "devices") return;
+  let next = 2000;
   try {
     const r = await fetch("/api/v1/clients", { cache: "no-store" });
-    if (r.status === 401) { show("login"); return; }
-    if (r.status === 404) { $("devices").hidden = true; stopDevices(); return; }
-    if (!r.ok) return;
-    devices = await r.json();
-    $("devices").hidden = false;
-    renderDevices();
-    scheduleDevices((devices.interval_s || 2) * 1000);
-  } catch (e) {}
+    if (r.status === 401) { show("signin"); return; }
+    if (r.status === 404) { renderDevicesOff(); return; }
+    if (r.ok) {
+      devices = await r.json();
+      banner("");
+      renderDevices();
+      next = (devices.interval_s || 2) * 1000;
+    }
+  } catch (e) { banner(t("unreachable")); next = 5000; }
+  if (section === "devices" && view === "app") later(loadDevices, next);
 }
-function scheduleDevices(ms) {
-  clearInterval(devTimer);
-  devTimer = setInterval(loadDevices, ms);
+function renderDevicesOff() {
+  $("dlist").replaceChildren(group("", [el("div", "empty", t("dev.off"))]));
+  $("dcount").textContent = "";
 }
-function stopDevices() { clearInterval(devTimer); devTimer = null; }
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible") loadDevices(); else stopDevices();
-});
+
+const total = a => (a.down || 0) + (a.up || 0);
+const devName = c => c.name || c.mac;
+function devIcon(c) {
+  const n = (c.name || "").toLowerCase();
+  const guesses = [["ipad", "tablet"], ["tab", "tablet"], ["iphone", "phone"], ["pixel", "phone"], ["galaxy", "phone"], ["android", "phone"],
+    ["phone", "phone"], ["redmi", "phone"], ["watch", "watch"], ["macbook", "laptop"], ["laptop", "laptop"], ["thinkpad", "laptop"],
+    ["book", "laptop"], ["tv", "tv"], ["kindle", "book"], ["playstation", "game"], ["xbox", "game"], ["switch", "game"]];
+  const m = guesses.find(g => n.includes(g[0]));
+  return m ? m[1] : "wifi";
+}
+const limited = c => !!(c.limit && (c.limit.down_kbps || c.limit.up_kbps));
+const fast = c => c.online && (c.down_bytes_per_s >= 1000 || c.up_bytes_per_s >= 1000);
 
 function renderDevices() {
-  // Never rebuild under an open picker or a running request: iOS would close the picker.
-  const active = document.activeElement;
-  if (devBusy || (active && active.tagName === "SELECT" && $("dlist").contains(active))) return;
   const l = devices.limits || {};
-  $("dnote").textContent = l.state === "paused" ? (paused[l.reason] || "Speed limits are paused.") : "";
-  const list = (devices.clients || []).slice().sort((a, b) =>
-    (b.month.down + b.month.up) - (a.month.down + a.month.up) || a.mac.localeCompare(b.mac));
+  $("dnote").textContent = l.state === "paused" ? t("dev.paused." + l.reason) : "";
+  for (const b of $("sortseg").querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.sort === sortBy));
+  const all = (devices.clients || []).slice().sort(sortBy === "name"
+    ? (a, b) => devName(a).localeCompare(devName(b), lang, { sensitivity: "base" }) || a.mac.localeCompare(b.mac)
+    : (a, b) => total(b.month) - total(a.month) || a.mac.localeCompare(b.mac));
+  const on = all.filter(c => c.online), off = all.filter(c => !c.online);
+  $("dcount").textContent = all.length ? t("dev.count", { online: nf(on.length, 0), total: nf(all.length, 0), count: all.length }) : "";
   const box = $("dlist");
   box.replaceChildren();
-  if (!list.length) {
-    const e = document.createElement("div");
-    e.className = "empty";
-    e.textContent = "No devices yet.";
-    box.append(e);
-  }
-  for (const c of list) box.append(deviceRow(c));
+  if (!all.length) box.append(group("", [el("div", "empty", t("dev.none"))]));
+  if (on.length) box.append(group(t("dev.connected"), on.map(deviceRow)));
+  if (off.length) box.append(group(t("dev.offline"), off.map(deviceRow)));
+  if (openMac && $("devsheet").open) renderSheet();
 }
 
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
+// Text kept in its own direction inside a line (a band, a speed): a right-to-left line keeps its order.
+const bdi = text => el("bdi", "", text);
+// Where a device is: its band (or interface) and guest, each isolated, joined by " · "; offline when it is not here.
+function wherePieces(c) {
+  if (!c.online) return [t("dev.offline")];
+  const band = has("band." + c.band) ? t("band." + c.band) : c.iface;
+  const parts = [bdi(band)];
+  if (c.guest) parts.push(" · ", t("dev.guest"));
+  return parts;
 }
-function line(label, value) {
-  const d = el("div", "line");
-  d.append(el("span", "", label), value instanceof Node ? value : el("span", "", value));
-  return d;
+function deviceRow(c) {
+  const r = el("button", "row dev" + (c.online ? "" : " off"));
+  r.type = "button";
+  const ic = el("span", "dicon");
+  ic.append(icon(devIcon(c)));
+  const txt = el("span", "k");
+  const name = el("div", "name");
+  name.append(el("span", "", devName(c)));
+  const sub = el("div", "sub num");
+  if (isSelf(c)) sub.append(el("span", "me", t("dev.me")));
+  sub.append(...wherePieces(c), " · " + t("dev.month", { amount: bytes(total(c.month)) }));
+  txt.append(name, sub);
+  r.append(ic, txt);
+  if (fast(c)) {
+    const sp = el("span", "speed num");
+    sp.append(el("div", "", "↓\u00a0" + rate(c.down_bytes_per_s)), el("div", "", "↑\u00a0" + rate(c.up_bytes_per_s)));
+    r.append(sp);
+  }
+  r.append(icon("chev", "chev"));
+  r.addEventListener("click", () => { openMac = c.mac; renderSheet(true); $("devsheet").showModal(); });
+  return r;
 }
-function limitSelect(c, dir) {
+
+function limitSelect(c, dir, label) {
   const s = document.createElement("select");
-  const cur = c.limit ? c.limit[dir + "_kbps"] : 0;
-  const values = steps.includes(cur) ? steps : steps.concat([cur]).sort((a, b) => a - b);
+  s.setAttribute("aria-label", label);
+  s.className = "v";
+  s.style.cssText = "border:0;background:none;color:var(--accent);font-size:16px;min-height:44px;text-align:end;cursor:pointer;max-width:60%";
+  const cur = c.limit ? c.limit[dir + "_kbps"] || 0 : 0;
+  const floor = isSelf(c) ? 500 : 0;
+  let values = steps.filter(v => v === 0 || v >= floor);
+  if (!values.includes(cur)) values = values.concat([cur]).sort((a, b) => a - b);
   for (const v of values) {
     const o = document.createElement("option");
     o.value = v; o.textContent = kbps(v); o.selected = v === cur;
@@ -535,38 +1016,33 @@ function limitSelect(c, dir) {
   s.addEventListener("change", () => setLimit(c, dir, Number(s.value), s));
   return s;
 }
-function deviceRow(c) {
-  const row = el("div", "dev" + (c.online ? "" : " off") + (opened.has(c.mac) ? " open" : ""));
-  const top = el("div", "top");
-  const txt = el("div", "txt");
-  txt.append(el("div", "name", c.name || c.mac));
-  const limited = c.limit && (c.limit.down_kbps || c.limit.up_kbps);
-  const sub = c.online ? (bands[c.band] || c.iface) + (c.guest ? " · guest" : "") : "offline";
-  txt.append(el("div", "sub", sub), el("div", "sub", "Today " + bytes(c.today.down + c.today.up) + " · This Month " + bytes(c.month.down + c.month.up)));
-  const speed = el("div", "speed");
-  if (c.online && (c.down_bytes_per_s >= 1000 || c.up_bytes_per_s >= 1000)) {
-    speed.append(el("div", "", "↓ " + rate(c.down_bytes_per_s)), el("div", "", "↑ " + rate(c.up_bytes_per_s)));
-  }
-  if (limited) {
-    const parts = [];
-    if (c.limit.down_kbps) parts.push("↓ " + kbps(c.limit.down_kbps));
-    if (c.limit.up_kbps) parts.push("↑ " + kbps(c.limit.up_kbps));
-    speed.append(el("div", "lim", "limit " + parts.join(" ")));
-  }
-  top.append(txt, speed);
-  top.addEventListener("click", () => {
-    if (opened.has(c.mac)) opened.delete(c.mac); else opened.add(c.mac);
-    row.classList.toggle("open");
-  });
-  const more = el("div", "more");
-  if (c.name) more.append(line("MAC", c.mac));
-  more.append(line("Today", amount(c.today)), line("This Month", amount(c.month)));
-  more.append(line("Counting since", new Date(c.counting_since).toLocaleDateString()));
-  more.append(line("Download", limitSelect(c, "down")), line("Upload", limitSelect(c, "up")));
-  more.append(button("Reset Counter", "act", () => resetDevice(c)));
-  row.append(top, more);
-  return row;
+
+function renderSheet(force) {
+  const c = ((devices && devices.clients) || []).find(x => x.mac === openMac);
+  if (!c) { $("devsheet").close(); return; }
+  // Never rebuild under an open picker or a running request: iOS would close the picker.
+  const active = document.activeElement;
+  if (!force && (devBusy || (active && active.tagName === "SELECT" && $("devbody").contains(active)))) return;
+  const ic = $("devicon");
+  ic.replaceChildren(icon(devIcon(c)));
+  ic.style.background = c.online ? "" : "var(--fill)";
+  ic.style.color = c.online ? "" : "var(--faint)";
+  $("devtitle").textContent = devName(c);
+  const where = wherePieces(c);
+  $("devsub").replaceChildren(...(isSelf(c) ? [t("dev.me") + " · "] : []), ...where,
+    ...(fast(c) ? [" · ", bdi("↓\u00a0" + rate(c.down_bytes_per_s) + " ↑\u00a0" + rate(c.up_bytes_per_s))] : []));
+  const both = a => "↓\u00a0" + bytes(a.down) + "   ↑\u00a0" + bytes(a.up);
+  const reset = button(t("dev.reset"), "row danger", () => resetDevice(c));
+  const l = devices.limits || {};
+  const speedFoot = [l.state === "paused" ? t("dev.paused." + l.reason) : "", isSelf(c) ? t("dev.ownrule") : ""].filter(Boolean).join(" ");
+  $("devbody").replaceChildren(
+    group(t("dev.traffic"), [row(t("dev.today"), both(c.today)), row(t("dev.thismonth"), both(c.month)), reset],
+      c.counting_since ? t("dev.since", { date: stamp(c.counting_since) }) : ""),
+    group(t("dev.speed"), [row(t("dev.down"), limitSelect(c, "down", t("dev.down"))), row(t("dev.up"), limitSelect(c, "up", t("dev.up")))], speedFoot),
+    group(t("dev.details"), [row(t("dev.mac"), c.mac)]),
+  );
 }
+$("devsheet").addEventListener("close", () => { openMac = ""; });
 
 async function setLimit(c, dir, value, select) {
   const l = c.limit || { down_kbps: 0, up_kbps: 0 };
@@ -575,167 +1051,290 @@ async function setLimit(c, dir, value, select) {
   devBusy = true; select.disabled = true; select.blur();
   try {
     const r = await post("/api/v1/clients/limit", body);
-    if (r.status === 401) { show("login"); return; }
-    if (!r.ok) alert(await failure(r));
-  } catch (e) { alert("Request failed"); }
+    if (r.status === 401) { show("signin"); return; }
+    if (!r.ok) {
+      const v = await r.clone().json().catch(() => ({}));
+      if (v.code === "limit_out_of_range" && v.min_kbps >= 500) {
+        ownMac = c.mac;
+        try { sessionStorage.setItem("bp.own", ownMac); } catch (e) {}
+      }
+      toast(await failure(r));
+    }
+  } catch (e) { toast(t("failed")); }
   finally { devBusy = false; }
-  loadDevices();
+  await loadDevices();
+  renderSheet(true);
 }
 
 async function resetDevice(c) {
-  if (!confirm("Reset Counter for “" + (c.name || c.mac) + "”? Today and This Month start again from zero.")) return;
+  if (!await ask({ title: t("dev.reset.title"), text: t("dev.reset.message", { device: devName(c) }), ok: t("dev.reset"), danger: true })) return;
   devBusy = true;
   try {
     const r = await post("/api/v1/clients/reset", { mac: c.mac });
-    if (r.status === 401) { show("login"); return; }
-    if (!r.ok) alert(await failure(r));
-  } catch (e) { alert("Request failed"); }
+    if (r.status === 401) { show("signin"); return; }
+    if (!r.ok) toast(await failure(r));
+  } catch (e) { toast(t("failed")); }
   finally { devBusy = false; }
-  loadDevices();
+  await loadDevices();
+  renderSheet(true);
 }
 
-// System: version, updates over the air, and Remove (GET /api/v1/system).
-let sys = null, sysTimer = null, sysLost = 0;
+for (const b of $("sortseg").querySelectorAll("button")) {
+  b.addEventListener("click", () => {
+    sortBy = b.dataset.sort;
+    try { localStorage.setItem("bp.sort", sortBy); } catch (e) {}
+    if (devices) renderDevices();
+  });
+}
+
+// ---- System: version, updates over the air, and Remove (GET /api/v1/system) ----
+let sys = null, sysLost = 0;
 const busyStates = ["checking", "downloading", "installing"];
-function when(iso) { return iso ? new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : ""; }
 function updateLine(u) {
-  const a = u.available;
+  const a = u.available || {};
   switch (u.state) {
-    case "checking": return "Checking…";
-    case "available": return "Version " + a.version + " is available";
-    case "downloading": return "Downloading… " + (a && a.size ? Math.floor(100 * (u.downloaded || 0) / a.size) + "%" : "");
-    case "installing": return "Installing…";
-    case "failed": return "Failed: " + u.reason;
-    case "rolled_back": return "Rolled back from " + u.rolled_back_from + ": it did not start";
-    case "needs_setup": return "Version " + a.version + " needs Backpocket Setup";
+    case "checking": return t("sys.checking");
+    case "available": return t("sys.available", { version: a.version });
+    case "downloading": return t("sys.downloading", { percent: a.size ? new Intl.NumberFormat(lang, { style: "percent" }).format(Math.floor(100 * (u.downloaded || 0) / a.size) / 100) : "" });
+    case "installing": return t("sys.installing");
+    case "failed": return t("sys.failed", { reason: u.reason });
+    case "rolled_back": return t("sys.rolledback", { version: u.rolled_back_from });
+    case "needs_setup": return t("sys.needssetup", { version: a.version });
   }
-  return u.checked_at ? "Up to date" : "Not checked yet";
+  return u.checked_at ? t("sys.uptodate") : t("sys.notchecked");
 }
 function lastLine(l) {
   if (!l) return "";
   switch (l.kind) {
-    case "installed": return "Updated from " + l.from + ", " + when(l.at);
-    case "failed": return "Update to " + l.version + " failed, " + when(l.at);
-    case "rolled_back": return "Rolled back from " + l.version + ", " + when(l.at);
-    case "stopped": return "Stopped after crashing, " + when(l.at);
+    case "installed": return t("sys.last.installed", { version: l.from, date: day(l.at) });
+    case "failed": return t("sys.last.failed", { version: l.version, date: day(l.at) });
+    case "rolled_back": return t("sys.last.rolled_back", { version: l.version, date: day(l.at) });
+    case "stopped": return t("sys.last.stopped", { date: day(l.at) });
   }
   return "";
+}
+function renderUpdate(v) {
+  const u = v.update || {}, a = u.available, box = $("upd");
+  box.replaceChildren();
+  box.className = "upd";
+  const notes = () => {
+    const n = el("a", "link", t("sys.notes"));
+    n.href = a.notes_url; n.target = "_blank"; n.rel = "noopener";
+    n.style.cssText = "display:inline-flex;align-items:center";
+    return n;
+  };
+  const head = (title, sub) => { box.append(el("div", "title", title)); if (sub) box.append(el("div", "sub", sub)); };
+  const acts = el("div", "acts");
+  if (a && !a.needs_setup && (u.state === "available" || u.state === "failed")) {
+    head(t(a.prerelease ? "sys.offer.beta" : "sys.offer", { version: a.version }), [bytes(a.size), day(a.date)].filter(Boolean).join(" · "));
+    if (u.state === "failed") box.append(el("div", "sub", t("sys.failedmsg", { reason: u.reason })));
+    const b = button(t("sys.install", { size: bytes(a.size) }), "btn", installUpdate);
+    b.id = "sinstall";
+    acts.append(b);
+    if (a.notes_url) acts.append(notes());
+  } else if (u.state === "downloading" && a) {
+    head(t("sys.dltitle", { version: a.version }));
+    const bar = el("div", "bar"), fill = el("i");
+    fill.style.width = (a.size ? Math.min(100, 100 * (u.downloaded || 0) / a.size) : 0) + "%";
+    bar.append(fill);
+    box.append(bar, el("div", "sub num", t("sys.dl", { done: bytes(u.downloaded || 0), total: bytes(a.size) })));
+  } else if (u.state === "installing" || (u.state === "checking" && !a)) {
+    head(u.state === "installing" ? t("sys.installing") : t("sys.checking"));
+    const bar = el("div", "bar indef"); bar.append(el("i"));
+    box.append(bar);
+    if (u.state === "installing") box.append(el("div", "sub", t("sys.installmsg", { version: v.version })));
+  } else if (u.state === "rolled_back") {
+    box.classList.add("warn");
+    head(t("sys.rolledback", { version: u.rolled_back_from }), t("sys.rbmsg", { failed: u.rolled_back_from, current: v.version }) + (u.reason ? " " + u.reason : ""));
+  } else if (u.state === "needs_setup" || (a && a.needs_setup)) {
+    box.classList.add("warn");
+    head(t("sys.needssetup", { version: a ? a.version : "" }), t("sys.nsmsg"));
+    const g = el("a", "btn", t("sys.getsetup"));
+    g.href = SETUP_URL; g.target = "_blank"; g.rel = "noopener";
+    acts.append(g);
+    if (a && a.notes_url) acts.append(notes());
+  } else {
+    box.hidden = true;
+    return;
+  }
+  if (acts.childNodes.length) box.append(acts);
+  box.hidden = false;
 }
 function renderSystem(v) {
   if (sys && sys.version !== v.version) { location.reload(); return; } // the new build serves its own page
   sys = v;
-  const u = v.update || {}, a = u.available, busy = busyStates.includes(u.state);
-  $("sver").textContent = v.version;
+  const u = v.update || {}, busyNow = busyStates.includes(u.state);
+  $("sver").textContent = v.version + (v.commit ? " (" + v.commit + ")" : "");
   $("supd").textContent = updateLine(u);
-  $("supd").className = ["failed", "rolled_back", "needs_setup"].includes(u.state) ? "warn" : "";
+  $("supd").style.color = ["failed", "rolled_back", "needs_setup"].includes(u.state) ? "var(--wait)" : "";
   $("slast").textContent = lastLine(u.last);
   $("slastrow").hidden = !u.last;
-  for (const b of $("schan").querySelectorAll("button")) { b.classList.toggle("on", b.dataset.ch === v.channel); b.disabled = busy; }
-  $("sauto").checked = v.auto_install;
-  $("sauto").disabled = busy;
-  $("scheck").disabled = busy;
-  const offer = a && !a.needs_setup && (u.state === "available" || u.state === "failed");
-  $("sinstall").hidden = !offer;
-  if (offer) $("sinstall").textContent = "Install " + a.version + " (" + bytes(a.size) + ")";
-  $("snotes").hidden = !a || !a.notes_url;
-  if (a && a.notes_url) $("snotes").href = a.notes_url;
-  scheduleSystem(busy ? 1500 : 15000);
+  renderUpdate(v);
+  for (const b of $("schan").querySelectorAll("button")) { b.setAttribute("aria-pressed", String(b.dataset.ch === v.channel)); b.disabled = busyNow; }
+  $("sauto").setAttribute("aria-checked", String(!!v.auto_install));
+  $("sauto").disabled = busyNow;
+  $("scheck").disabled = busyNow;
+  $("smodel").textContent = v.model || "—";
+  $("sfw").textContent = v.firmware || "—";
+  $("srup").textContent = v.router_uptime_s ? span(v.router_uptime_s) : "—";
+  $("sbup").textContent = v.uptime_s != null ? span(v.uptime_s) : "—";
+  $("shook").textContent = v.hook ? t("sys.hook." + v.hook) : "—";
+  $("shook").style.color = v.hook === "absent" ? "var(--wait)" : "";
+  if (section === "system" && view === "app") later(loadSystem, busyNow ? 1500 : 15000);
 }
-function scheduleSystem(ms) { clearTimeout(sysTimer); sysTimer = setTimeout(loadSystem, ms); }
 async function loadSystem() {
-  if ($("main").style.display !== "flex") return;
+  if (document.hidden || view !== "app" || section !== "system") return;
   try {
     const r = await fetch("/api/v1/system", { cache: "no-store" });
-    if (r.status === 401) { show("login"); return; }
-    if (r.status === 404) { $("system").hidden = true; return; }
-    if (!r.ok) { scheduleSystem(15000); return; }
+    if (r.status === 401) { show("signin"); return; }
+    if (r.status === 404) { $("supd").textContent = "—"; return; }
+    if (!r.ok) { later(loadSystem, 15000); return; }
     sysLost = 0;
-    $("system").hidden = false;
+    banner("");
     renderSystem(await r.json());
   } catch (e) { // during an update Backpocket restarts: keep asking
     if (sys && busyStates.includes((sys.update || {}).state)) {
       sysLost++;
-      $("supd").textContent = sysLost < 90 ? "Restarting…" : "Backpocket has not come back yet";
-      scheduleSystem(2000);
-    } else scheduleSystem(15000);
+      $("supd").textContent = sysLost < 90 ? t("sys.restarting") : t("sys.notback");
+      later(loadSystem, 2000);
+    } else { banner(t("unreachable")); later(loadSystem, 15000); }
   }
 }
 async function systemCall(method, url, body) {
   try {
     const r = await send(method, url, body);
-    if (r.status === 401) { show("login"); return; }
-    if (!r.ok) { alert(await failure(r)); loadSystem(); return; }
+    if (r.status === 401) { show("signin"); return; }
+    if (!r.ok) { toast(await failure(r)); loadSystem(); return; }
     const v = await r.json();
     if (v.update) renderSystem(v); else loadSystem();
-  } catch (e) { alert("Request failed"); loadSystem(); }
+  } catch (e) { toast(t("failed")); loadSystem(); }
 }
-Object.assign(messages, {
-  busy: "Backpocket is busy with an update. Try again in a moment.",
-  no_update: "There is no update to install. Check for Updates first.",
-  version_changed: "Another version is available now. Check again.",
-  needs_setup: "This update changes the launcher: install it with Backpocket Setup.",
-  stop_failed: "Backpocket could not stop itself. Nothing was removed. Try again, or use Backpocket Setup.",
-  rclocal_write_failed: "Backpocket could not remove its start-up line. Try again, or use Backpocket Setup.",
-  rclocal_unreadable: "Backpocket could not read the router's start-up file. Try again, or use Backpocket Setup.",
-});
-$("scheck").addEventListener("click", () => systemCall("POST", "/api/v1/system/update/check", {}));
-$("sinstall").addEventListener("click", () => {
+async function installUpdate() {
   const a = sys && sys.update && sys.update.available;
-  if (!a || !confirm("Download " + bytes(a.size) + " and install " + a.version + "? Backpocket restarts; the VPN stays as it is.")) return;
+  if (!a || !await ask({ title: t("sys.install.title", { version: a.version }), text: t("sys.install.message", { size: bytes(a.size) }), ok: t("sys.install.ok") })) return;
   systemCall("POST", "/api/v1/system/update/install", { version: a.version });
-});
+}
+$("scheck").addEventListener("click", () => systemCall("POST", "/api/v1/system/update/check", {}));
 for (const b of $("schan").querySelectorAll("button")) {
   b.addEventListener("click", () => { if (sys && b.dataset.ch !== sys.channel) systemCall("PUT", "/api/v1/system/settings", { channel: b.dataset.ch }); });
 }
-$("sauto").addEventListener("change", () => systemCall("PUT", "/api/v1/system/settings", { auto_install: $("sauto").checked }));
+$("sauto").addEventListener("click", () => {
+  const on = $("sauto").getAttribute("aria-checked") !== "true";
+  $("sauto").setAttribute("aria-checked", String(on));
+  systemCall("PUT", "/api/v1/system/settings", { auto_install: on });
+});
+$("ssrc").href = SOURCE_URL;
+
 $("rmbtn").addEventListener("click", async () => {
   const pw = $("rmpw").value;
-  if (!pw) { alert("Enter the router's admin password to remove Backpocket."); return; }
-  if (!confirm("Remove Backpocket? The VPN, the device counters and the speed limits go away with it.")) return;
+  $("rmerr").textContent = "";
+  if (!pw) { $("rmerr").textContent = t("sys.rmpw"); $("rmpw").focus(); return; }
+  if (!await ask({ title: t("sys.rm.title"), text: t("sys.rm.message"), ok: t("sys.rm.ok"), danger: true })) return;
   $("rmbtn").disabled = true;
   try {
     const r = await post("/api/v1/system/uninstall", { password: pw });
     if (r.status === 202) {
       $("hookleft").hidden = !(await r.clone().json().catch(() => ({}))).hook_left;
       $("rmpw").value = "";
-      gone = true; clearInterval(statusTimer); clearTimeout(sysTimer); stopDevices(); $("err").textContent = "";
-      $("main").style.display = "none"; $("removed").style.display = "block";
+      stopAll(); banner("");
+      $("app").hidden = true; $("removed").hidden = false;
+      gone = true;
       return;
     }
-    if (r.status === 401 && (await r.clone().json().catch(() => ({}))).code === "login_required") { show("login"); return; }
     const v = await r.json().catch(() => ({}));
-    alert(r.status === 401 ? "Wrong password" : r.status === 429 ? "Too many attempts. Try again in " + v.retry_after_s + " s." : (messages[v.code] || v.error || "Request failed"));
-  } catch (e) { alert("Request failed"); }
+    if (r.status === 401 && v.code === "login_required") { show("signin"); return; }
+    $("rmerr").textContent = r.status === 401 ? t("sys.wrongpw") : r.status === 429 ? t("sys.wait", { time: clock(v.retry_after_s || 0) }) : (v.code && has("err." + v.code) ? t("err." + v.code) : v.error || t("failed"));
+  } catch (e) { $("rmerr").textContent = t("failed"); }
   finally { $("rmbtn").disabled = false; }
 });
 
-$("login").addEventListener("submit", async (ev) => {
+// ---- Sign in and out ----
+let wrongTries = 0, lockTimer = null;
+function lockout(seconds) {
+  clearInterval(lockTimer);
+  let left = seconds;
+  const tick = () => {
+    if (left <= 0) { clearInterval(lockTimer); $("loginerr").textContent = ""; $("signinbtn").disabled = false; return; }
+    $("loginerr").textContent = t("signin.locked", { time: clock(left) });
+    $("signinbtn").disabled = true;
+    left--;
+  };
+  tick();
+  lockTimer = setInterval(tick, 1000);
+}
+$("login").addEventListener("submit", async ev => {
   ev.preventDefault();
-  $("signin").disabled = true; $("err").textContent = "";
+  $("signinbtn").disabled = true; $("loginerr").textContent = "";
+  $("signinbtn").textContent = t("signin.working");
+  let locked = false;
   try {
     const r = await post("/api/v1/login", { password: $("pw").value });
-    const v = await r.json();
-    if (r.ok) { $("pw").value = ""; await refresh(); loadProfiles(); loadDevices(); loadSystem(); }
-    else if (r.status === 429) $("err").textContent = "Too many attempts. Try again in " + v.retry_after_s + " s.";
-    else $("err").textContent = r.status === 401 ? "Wrong password" : (v.error || "Sign-in failed");
-  } catch (e) { $("err").textContent = "Router not reachable"; }
-  $("signin").disabled = false;
+    const v = await r.json().catch(() => ({}));
+    if (r.ok) {
+      $("pw").value = ""; wrongTries = 0;
+      view = ""; show("app");
+    } else if (r.status === 429) { locked = true; wrongTries = 0; lockout(v.retry_after_s || 300); }
+    else if (r.status === 401) {
+      wrongTries++;
+      const left = Math.max(1, 5 - wrongTries); // the router locks its login after 5 failures in a row
+      $("loginerr").textContent = t("signin.wrong", { count: left });
+      $("pw").select();
+    } else $("loginerr").textContent = t("signin.failed");
+  } catch (e) { $("loginerr").textContent = t("unreachable"); }
+  $("signinbtn").textContent = t("signin.button");
+  if (!locked) $("signinbtn").disabled = false;
 });
 
-$("logout").addEventListener("click", async () => {
-  await post("/api/v1/logout");
-  show("login");
-});
+for (const b of document.querySelectorAll(".signout")) {
+  b.addEventListener("click", async () => {
+    try { await post("/api/v1/logout"); } catch (e) {}
+    show("signin");
+  });
+}
 
-$("toggle").addEventListener("click", () => {
-  if (!current || busy) return;
-  if (!current.enabled && !current.active_profile) { $("err").textContent = profiles.length ? messages.no_profile : "Add a profile first."; return; }
-  setTunnel({ enabled: !current.enabled });
-});
+// ---- Language ----
+function applyLang() {
+  const root = document.documentElement;
+  root.lang = lang;
+  root.dir = RTL.includes(lang) ? "rtl" : "ltr";
+  for (const e of document.querySelectorAll("[data-t]")) e.textContent = t(e.dataset.t);
+  for (const e of document.querySelectorAll("[data-ta]")) e.setAttribute("aria-label", t(e.dataset.ta));
+  $("pname").placeholder = t("add.nameph");
+  for (const s of document.querySelectorAll(".langsel")) {
+    s.replaceChildren(...Object.keys(LANGS).map(l => {
+      const o = el("option", "", LANGS[l]);
+      o.value = l; o.lang = l; o.selected = l === lang;
+      return o;
+    }));
+  }
+  if (view === "app") {
+    $("title").textContent = $("toptitle").textContent = t("nav." + section);
+    document.title = t("nav." + section) + " · Backpocket";
+    if (current) render(current);
+    renderProfiles();
+    if (devices) renderDevices();
+    if (sys) renderSystem(sys);
+  }
+}
+async function setLang(l) {
+  try { localStorage.setItem("bp.lang", l); } catch (e) {}
+  await loadLang(l);
+  applyLang();
+}
+for (const s of document.querySelectorAll(".langsel")) s.addEventListener("change", () => setLang(s.value));
 
-refresh().then(() => { loadDevices(); loadSystem(); });
-loadProfiles();
-const statusTimer = setInterval(refresh, 3000);
+// The chosen language loads first; then the first status read tells signed in from signed out,
+// and the section's own polling starts from there.
+(async () => {
+  await loadLang(lang);
+  applyLang();
+  route();
+  try {
+    const r = await fetch("/api/v1/status", { cache: "no-store" });
+    if (r.status === 401) { show("signin"); return; }
+    show("app");
+  } catch (e) { show("app"); banner(t("unreachable")); }
+})();
 </script>
 </body>
 </html>

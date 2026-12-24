@@ -42,10 +42,19 @@ func (d *Daemon) listClients(w http.ResponseWriter, r *http.Request) {
 	if d.clientsOff(w) || !d.authed(w, r) {
 		return
 	}
+	list := d.Clients.Clients()
+	// The requester's own device, found like the limit floor below: its IP → MAC through the router's tables.
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		if mac := d.Clients.MACOf(host); mac != "" {
+			for i := range list {
+				list[i].Self = list[i].MAC == mac
+			}
+		}
+	}
 	writeJSON(w, http.StatusOK, ClientsReply{
 		IntervalS: int(clients.Interval / time.Second),
 		Limits:    d.limitsStatus(),
-		Clients:   d.Clients.Clients(),
+		Clients:   list,
 	})
 }
 
