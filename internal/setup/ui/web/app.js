@@ -443,10 +443,17 @@
       } else {
         body += callout('info', 'info', T('ready.updates.unknown'));
       }
+      body += `<label class="check"><input type="checkbox" id="risk-ok"><div><b>${T('ready.risk')}</b></div></label>`;
       return {
         head: hero('box', 'ok', T('ready.title.' + kind)),
         body,
         actions: btn('install', T('ready.go.' + kind), 'primary') + btn('home', T('btn.home'), 'quiet'),
+        after: () => {
+          const box = $('#risk-ok');
+          const go = $('[data-action="install"]');
+          go.disabled = true;
+          box.addEventListener('change', () => { go.disabled = !box.checked; });
+        },
       };
     },
 

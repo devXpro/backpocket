@@ -150,6 +150,7 @@
   "ready.go.install": "Install",
   "ready.go.repair": "Repair",
   "ready.go.update": "Update",
+  "ready.risk": "I understand that Backpocket comes as is, without any warranty, and I use it at my own risk.",
   "working.title.install": "Installing Backpocket",
   "working.title.repair": "Repairing Backpocket",
   "working.title.update": "Updating Backpocket",

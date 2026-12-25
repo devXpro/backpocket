@@ -150,6 +150,7 @@
   "ready.go.install": "Yükle",
   "ready.go.repair": "Onar",
   "ready.go.update": "Güncelle",
+  "ready.risk": "Backpocket'in olduğu gibi, hiçbir garanti verilmeden sunulduğunu anlıyorum ve kullanımın benim sorumluluğumda olduğunu kabul ediyorum",
   "working.title.install": "Backpocket yükleniyor",
   "working.title.repair": "Backpocket onarılıyor",
   "working.title.update": "Backpocket güncelleniyor",

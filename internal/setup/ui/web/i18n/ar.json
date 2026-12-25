@@ -154,6 +154,7 @@
   "ready.go.install": "تثبيت",
   "ready.go.repair": "إصلاح",
   "ready.go.update": "تحديث",
+  "ready.risk": "أفهم أن Backpocket يُقدَّم «كما هو» دون أي ضمان، وأستخدمه على مسؤوليتي الخاصة",
   "working.title.install": "جارٍ تثبيت Backpocket",
   "working.title.repair": "جارٍ إصلاح Backpocket",
   "working.title.update": "جارٍ تحديث Backpocket",

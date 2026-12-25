@@ -152,6 +152,7 @@
   "ready.go.install": "Встановити",
   "ready.go.repair": "Відновити",
   "ready.go.update": "Оновити",
+  "ready.risk": "Я розумію, що Backpocket надається як є, без жодних гарантій, і використовую його на свій страх і ризик.",
   "working.title.install": "Встановлюємо Backpocket",
   "working.title.repair": "Відновлюємо Backpocket",
   "working.title.update": "Оновлюємо Backpocket",
