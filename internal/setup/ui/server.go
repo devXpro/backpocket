@@ -145,6 +145,7 @@ func (s *Server) Handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/events", s.events)
 	mux.HandleFunc("POST /api/answer", s.answer)
+	mux.HandleFunc("POST /api/quit", s.quitNow)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Only our own address: a web page elsewhere can't reach us by a
 		// DNS name that points at 127.0.0.1.
@@ -210,6 +211,25 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		}
 		flusher.Flush()
 	}
+}
+
+// quitNow ends this instance for a newer launch of another version, unless
+// the router is mid-change. Open tabs get "bye" and say Setup was closed.
+func (s *Server) quitNow(w http.ResponseWriter, r *http.Request) {
+	if !s.tokenOK(r.Header.Get("X-Setup-Token")) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	if !strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		http.Error(w, "json only", http.StatusUnsupportedMediaType)
+		return
+	}
+	if working(s.Engine.State()) {
+		http.Error(w, "working on the router", http.StatusConflict)
+		return
+	}
+	s.stop()
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) answer(w http.ResponseWriter, r *http.Request) {

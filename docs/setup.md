@@ -111,10 +111,24 @@ one JSON line from the first `{`.
 
 **The page** listens on `127.0.0.1` at a random port; every API call needs the random token from the opened URL, and
 only that exact `Host` is answered. It quits about 8 s after the page closes, unless the router is mid-change (USB
-debugging on, files moving), and 10 minutes after start if no page ever connected. A second launch opens the running
-instance's page (address kept in `<user cache>/Backpocket Setup/instance.url`, mode 0600). On macOS the app is
-`LSUIElement` (no Dock icon); because a second double-click on a running `.app` only activates it, the page is the
-way back while it runs.
+debugging on, files moving), and 10 minutes after start if no page ever connected. A second launch finds the running
+instance (address kept in `<user cache>/Backpocket Setup/instance.url`, mode 0600) and reads its state from the first
+event of `/api/events`:
+
+- the same Setup version carrying the same Backpocket version: the launch opens its page (or prints it with
+  `-no-browser`) and exits;
+- another version that is working on the router (`busy`: USB debugging on, files moving; or a step still running,
+  such as the wait for the router after its restart): the same, plus one line on stderr that the other Setup is
+  still working on the router;
+- another version that is idle: the launch asks it to quit with `POST /api/quit` (the `X-Setup-Token` header and
+  `Content-Type: application/json`, like `/api/answer`; it answers `204`, or `409` when it is working by then,
+  which is handled as above), waits up to 5 s for it to give up `instance.url`, and starts normally (after 5 s too,
+  with a line on stderr). The old tab says Setup was closed. A Setup older than `/api/quit` can't be asked: it
+  stays until its tab is closed, and the new launch starts anyway with a line on stderr. Starting next to it is
+  safe for the address file: each instance removes `instance.url` only while it still holds its own address.
+
+On macOS the app is `LSUIElement` (no Dock icon); because a second double-click on a running `.app` only activates
+it, the page is the way back while it runs.
 
 **Links into the router.** Before "Open Backpocket" (the Done screen, and Home when Backpocket runs) the page checks
 that the browser itself can reach it: `fetch('http://<router>:9191/', {mode: 'no-cors'})` with a 4 s timeout (the
