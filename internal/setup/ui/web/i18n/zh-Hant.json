@@ -149,6 +149,7 @@
   "ready.go.install": "安裝",
   "ready.go.repair": "修復",
   "ready.go.update": "更新",
+  "ready.risk": "我了解 Backpocket 依「現況」提供，不附帶任何擔保，使用風險由我自行承擔",
   "working.title.install": "正在安裝 Backpocket",
   "working.title.repair": "正在修復 Backpocket",
   "working.title.update": "正在更新 Backpocket",

@@ -101,4 +101,9 @@ its manifest. Releases are cut as in `RELEASING.md`.
 
 MIT, see `LICENSE`.
 
+**No warranty.** Backpocket is provided as is, without warranty of any kind. You install and use it at your own risk:
+the authors are not liable for damage to your router, lost data, costs or warranty claims. Installing software on
+the router may affect the warranty from ZTE or your carrier. Backpocket Setup asks you to confirm this before it
+installs, updates or repairs anything.
+
 Backpocket is not affiliated with, endorsed by or sponsored by ZTE. ZTE and U60 Pro are trademarks of their owners.

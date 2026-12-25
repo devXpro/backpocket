@@ -150,6 +150,7 @@
   "ready.go.install": "Installeer",
   "ready.go.repair": "Herstel",
   "ready.go.update": "Werk bij",
+  "ready.risk": "Ik begrijp dat Backpocket wordt geleverd zoals het is, zonder enige garantie, en ik gebruik het op eigen risico.",
   "working.title.install": "Backpocket installeren",
   "working.title.repair": "Backpocket herstellen",
   "working.title.update": "Backpocket bijwerken",
