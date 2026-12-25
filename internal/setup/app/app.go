@@ -25,7 +25,11 @@ type Options struct {
 // Run runs Setup until the page is closed (and the router isn't mid-change)
 // or the process is interrupted.
 func Run(cfg flow.Config, opt Options) error {
-	if page, ok := ui.Running(opt.StateDir); ok {
+	page, note := ui.Handover(opt.StateDir, cfg.SetupVersion, cfg.Payload.Version)
+	if note != "" {
+		fmt.Fprintln(os.Stderr, note)
+	}
+	if page != "" {
 		if opt.NoBrowser {
 			fmt.Println(page)
 			return nil
